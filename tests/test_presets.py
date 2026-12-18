@@ -51,6 +51,20 @@ def test_video_1080_unchanged(info):
     assert adjust_spec(s0, info) == (s0, [])
 
 
+def test_best_2160_unchanged(info):
+    s0 = spec(Preset.BEST, 2160)
+    assert adjust_spec(s0, info) == (s0, [])
+
+
+@pytest.mark.parametrize(
+    "section",
+    [(float("nan"), 5), (0, float("inf")), (-1, 5), (10, 10), (10, 5)],
+)
+def test_invalid_section_raises(tools, section):
+    with pytest.raises(ValueError):
+        ytdlp_download_args(spec(Preset.VIDEO, 1080, section), "x", tools)
+
+
 def test_audio_only_source_falls_back_to_audio(audio_info):
     for p in (Preset.VIDEO, Preset.BEST):
         s, notes = adjust_spec(spec(p, 2160), audio_info)
@@ -108,7 +122,11 @@ def test_section_args(tools):
 
 def test_progress_and_path_templates_present(tools):
     a = ytdlp_download_args(spec(Preset.VIDEO, 1080), "x", tools)
-    assert a[a.index("--progress-template") + 1].startswith("download:RFPROG ")
+    assert "--progress" in a
+    assert a[a.index("--progress-template") + 1] == (
+        "download:RFPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s "
+        "%(progress.total_bytes_estimate)s %(progress.eta)s"
+    )
     assert a[a.index("--print") + 1] == "after_move:RFPATH %(filepath)s"
 
 

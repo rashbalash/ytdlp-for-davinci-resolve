@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -73,6 +74,7 @@ def ytdlp_download_args(spec: JobSpec, out_template: str, tools: ToolPaths) -> l
         "--ffmpeg-location", str(tools.ffmpeg.parent),
         "--js-runtimes", f"deno:{tools.deno}",
         "--progress-template", PROGRESS_TEMPLATE,
+        "--progress",
         "--print", "after_move:RFPATH %(filepath)s",
     ]
     if spec.preset is Preset.VIDEO:
@@ -81,6 +83,8 @@ def ytdlp_download_args(spec: JobSpec, out_template: str, tools: ToolPaths) -> l
         args += ["--merge-output-format", "mkv"]
     if spec.section is not None:
         start, end = spec.section
+        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
+            raise ValueError(f"invalid section: {spec.section!r}")
         args += ["--download-sections", f"*{_num(start)}-{_num(end)}", "--force-keyframes-at-cuts"]
     args.append(spec.url)
     return args
