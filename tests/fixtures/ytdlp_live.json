@@ -1,0 +1,23 @@
+{
+  "id": "liveXYZ",
+  "extractor_key": "Youtube",
+  "extractor": "youtube",
+  "title": "Live Stream",
+  "uploader": "Sample Channel",
+  "upload_date": "20091025",
+  "duration": null,
+  "webpage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "thumbnail": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+  "live_status": "is_live",
+  "is_live": true,
+  "formats": [
+    {
+      "format_id": "96",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "mp4a.40.2",
+      "height": 1080,
+      "width": 1920
+    }
+  ]
+}

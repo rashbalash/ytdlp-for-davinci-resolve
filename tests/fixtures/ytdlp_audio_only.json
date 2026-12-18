@@ -1,0 +1,27 @@
+{
+  "id": "abc123",
+  "extractor_key": "Soundcloud",
+  "extractor": "soundcloud",
+  "title": "Sample Track",
+  "uploader": "Sample Channel",
+  "upload_date": "20091025",
+  "duration": 212.0,
+  "webpage_url": "https://soundcloud.com/artist/track",
+  "thumbnail": null,
+  "live_status": "not_live",
+  "is_live": false,
+  "formats": [
+    {
+      "format_id": "http_mp3",
+      "ext": "mp3",
+      "vcodec": "none",
+      "acodec": "mp3"
+    },
+    {
+      "format_id": "hls_opus",
+      "ext": "opus",
+      "vcodec": "none",
+      "acodec": "opus"
+    }
+  ]
+}

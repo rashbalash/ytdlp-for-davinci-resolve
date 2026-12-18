@@ -1,0 +1,89 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "extractor_key": "Youtube",
+  "extractor": "youtube",
+  "title": "Sample Clip",
+  "uploader": "Sample Channel",
+  "upload_date": "20091025",
+  "duration": 212.0,
+  "webpage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "thumbnail": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+  "live_status": "not_live",
+  "is_live": false,
+  "formats": [
+    {
+      "format_id": "sb0",
+      "ext": "mhtml",
+      "vcodec": "none",
+      "acodec": "none"
+    },
+    {
+      "format_id": "249",
+      "ext": "webm",
+      "vcodec": "none",
+      "acodec": "opus"
+    },
+    {
+      "format_id": "140",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.2"
+    },
+    {
+      "format_id": "160",
+      "ext": "mp4",
+      "vcodec": "avc1.4d400c",
+      "acodec": "none",
+      "height": 144,
+      "width": 256
+    },
+    {
+      "format_id": "134",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401e",
+      "acodec": "none",
+      "height": 360,
+      "width": 640
+    },
+    {
+      "format_id": "135",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401f",
+      "acodec": "none",
+      "height": 480,
+      "width": 853
+    },
+    {
+      "format_id": "136",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401f",
+      "acodec": "none",
+      "height": 720,
+      "width": 1280
+    },
+    {
+      "format_id": "137",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920
+    },
+    {
+      "format_id": "248",
+      "ext": "webm",
+      "vcodec": "vp09.00.40.08",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920
+    },
+    {
+      "format_id": "18",
+      "ext": "mp4",
+      "vcodec": "avc1.42001E",
+      "acodec": "mp4a.40.2",
+      "height": 360,
+      "width": 640
+    }
+  ]
+}
