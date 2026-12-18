@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -42,6 +43,7 @@ MSG_CACHED = "Already downloaded"
 
 _TAIL_LINES = 200
 _DISK_MARGIN = 1.1
+_STALE_PARTIAL_S = 24 * 3600
 _INCOMPLETE_SUFFIXES = (".part", ".ytdl", ".temp")
 
 
@@ -68,11 +70,16 @@ class Job:
     error: UserError | None = None
 
 
+def _seconds(value: float) -> str:
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
 def cache_key(spec: JobSpec, info: VideoInfo) -> str:
-    section = f"{spec.section[0]:g}-{spec.section[1]:g}" if spec.section else "-"
+    section = f"{_seconds(spec.section[0])}-{_seconds(spec.section[1])}" if spec.section else "-"
+    codec = spec.best_codec if spec.preset is Preset.BEST else "-"
     return (
         f"{info.extractor}:{info.id}:{spec.preset.value}:{spec.quality}:"
-        f"{spec.audio_format}:{section}"
+        f"{spec.audio_format}:{section}:{codec}"
     )
 
 
@@ -159,6 +166,15 @@ def _parse_json(lines: list[str]) -> dict:
     raise _JobError(ErrorKind.GENERIC, "no JSON object in tool output:\n" + text[-4000:])
 
 
+def _remove_tree(path: Path) -> bool:
+    """Remove a folder tree; log (not raise) if it could not be removed."""
+    shutil.rmtree(path, ignore_errors=True)
+    if path.exists():
+        log.warning("Could not remove %s", path)
+        return False
+    return True
+
+
 def _find_media(partial: Path) -> Path | None:
     files = [
         p
@@ -195,6 +211,7 @@ class JobRunner:
         self._jobs: list[Job] = []
         self._run: _Run | None = None  # download slot
         self._fetch: _Run | None = None  # info-fetch slot
+        self._partials: set[Path] = set()  # partial dirs this runner created and still owns
 
     @property
     def jobs(self) -> list[Job]:
@@ -258,7 +275,33 @@ class JobRunner:
         for job in self._jobs:
             if job.state is JobState.QUEUED:
                 job.state = JobState.CANCELLED
-        shutil.rmtree(self._download_dir / PARTIAL_DIRNAME, ignore_errors=True)
+        for partial in list(self._partials):
+            if _remove_tree(partial):
+                self._partials.discard(partial)
+        self._remove_stale_partials()
+
+    def _remove_stale_partials(self) -> None:
+        """Remove partial dirs left behind (e.g. by a crash) more than a day ago.
+
+        Fresh ones may belong to another running instance using the same folder.
+        """
+        root = self._download_dir / PARTIAL_DIRNAME
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            return
+        cutoff = time.time() - _STALE_PARTIAL_S
+        for entry in entries:
+            try:
+                stale = entry.is_dir() and entry.stat().st_mtime < cutoff
+            except OSError:
+                continue
+            if stale:
+                _remove_tree(entry)
+        try:
+            root.rmdir()  # once empty
+        except OSError:
+            pass
 
     # --- slot plumbing ------------------------------------------------------
 
@@ -340,7 +383,8 @@ class JobRunner:
     def _remove_partial(self, run: _Run) -> None:
         if run.partial is None:
             return
-        shutil.rmtree(run.partial, ignore_errors=True)
+        if _remove_tree(run.partial):
+            self._partials.discard(run.partial)
         try:
             run.partial.parent.rmdir()  # .partial itself, once empty
         except OSError:
@@ -415,6 +459,7 @@ class JobRunner:
             raise _JobError(ErrorKind.GENERIC, str(exc)) from exc
         partial.mkdir(parents=True, exist_ok=True)
         run.partial = partial
+        self._partials.add(partial)
         job.state = JobState.DOWNLOADING
         job.message = MSG_DOWNLOADING
         job.fraction = 0.0

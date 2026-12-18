@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -65,6 +67,11 @@ class FakeProcess:
         self._missing = missing
         self.started = False
         self.cancelled = False
+        # eager_exit: like ManagedProcess once the child exited and the reader queued all
+        # output: poll() reports the exit code while lines are still unread, and the next
+        # read_lines() returns everything (the first read after start returns nothing).
+        self.eager_exit = False
+        self._reads = 0
 
     def start(self):
         if self._missing:
@@ -76,10 +83,18 @@ class FakeProcess:
     def read_lines(self):
         if not self.started or self.cancelled or not self._lines:
             return []
+        self._reads += 1
+        if self.eager_exit:
+            if self._reads == 1:
+                return []
+            lines, self._lines = self._lines, []
+            return lines
         return [self._lines.pop(0)]
 
     def poll(self):
-        if not self.started or self.cancelled or self._lines:
+        if not self.started or self.cancelled:
+            return None
+        if self._lines and not self.eager_exit:
             return None
         return self.rc
 
@@ -104,6 +119,8 @@ class Fakes:
         self.download_fail: str | None = None
         self.download_progress = ["RFPROG 0 100 NA 5", "RFPROG 50 100 NA 2", "RFPROG 100 100 NA 0"]
         self.emit_rfpath = True
+        self.eager_exit = False
+        self.convert_fail: str | None = None
         self.missing: set[str] = set()
 
     def __call__(self, args, cwd=None):
@@ -119,6 +136,7 @@ class Fakes:
         else:  # pragma: no cover - test bug
             raise AssertionError(f"unexpected command {args}")
         proc._missing = proc.kind in self.missing
+        proc.eager_exit = self.eager_exit
         self.procs.append(proc)
         return proc
 
@@ -140,6 +158,8 @@ class Fakes:
 
     def _convert(self, args):
         dst = Path(args[-1])
+        if self.convert_fail is not None:
+            return FakeProcess(args, "convert", ["out_time_us=0", self.convert_fail], rc=1)
         return FakeProcess(
             args,
             "convert",
@@ -453,6 +473,65 @@ def test_shutdown_kills_running_process_and_cleans_partials(tmp_path):
     assert r.fakes.of("info")[-1].cancelled
 
 
+def test_shutdown_keeps_fresh_foreign_partials_and_removes_stale_ones(tmp_path):
+    foreign = tmp_path / ".partial" / "other-instance"
+    stale = tmp_path / ".partial" / "crashed-long-ago"
+    for d in (foreign, stale):
+        d.mkdir(parents=True)
+        (d / "media.mp4.part").write_bytes(b"x")
+    old = time.time() - 25 * 3600
+    os.utime(stale, (old, old))
+    r = runner(tmp_path)
+    job = r.add(video_spec, info_for())
+    advance_until(r, job, JobState.DOWNLOADING)
+    (own,) = {p.parent for p in partial_files(tmp_path) if p.is_file()} - {foreign, stale}
+    r.shutdown()
+    assert not own.exists() and not stale.exists()
+    assert (foreign / "media.mp4.part").is_file()
+
+
+def test_failed_partial_removal_is_logged(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(jobs.shutil, "rmtree", lambda path, ignore_errors=False: None)
+    r = runner(tmp_path)
+    job = r.add(video_spec, info_for())
+    advance_until(r, job, JobState.DOWNLOADING)
+    with caplog.at_level(logging.WARNING, logger="resolve_fetch"):
+        r.cancel_current()
+    assert job.state is JobState.CANCELLED
+    assert "Could not remove" in caplog.text
+
+
+def test_exit_reported_before_output_is_read_still_succeeds(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.eager_exit = True
+    job = r.add(video_spec)  # needs the end of the -J JSON and the RFPATH line
+    run_until_settled(r)
+    assert job.state is JobState.IMPORT_READY and job.info is not None
+    assert job.output.name == "Sample Clip [dQw4w9WgXcQ].mp4"
+
+
+def test_ffmpeg_failure_fails_job_and_cleans_partials(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.download_ext = "mkv"
+    r.fakes.convert_fail = "Error while decoding stream #0:0: Invalid data found"
+    job = r.add(video_spec, info_for())
+    states = {state for _, state, _, _ in run_until_settled(r)}
+    assert JobState.CONVERTING in states
+    assert job.state is JobState.FAILED and job.error.kind is ErrorKind.GENERIC
+    assert not partial_files(tmp_path)
+
+
+def test_cancel_during_conversion(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.download_ext = "mkv"
+    job = r.add(video_spec, info_for())
+    advance_until(r, job, JobState.CONVERTING)
+    assert partial_files(tmp_path)
+    r.cancel_current()
+    assert job.state is JobState.CANCELLED and r.fakes.of("convert")[0].cancelled
+    assert not partial_files(tmp_path)
+
+
 def test_notes_from_adjust_spec_are_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "has_free_space", lambda d, n: True)
     r = runner(tmp_path)
@@ -541,9 +620,20 @@ def test_fetch_info_failures(tmp_path):
 
 def test_cache_key_format():
     info = info_for()
-    assert cache_key(video_spec, info) == "youtube:dQw4w9WgXcQ:video:1080:wav:-"
+    assert cache_key(video_spec, info) == "youtube:dQw4w9WgXcQ:video:1080:wav:-:-"
     spec = replace(video_spec, preset=Preset.AUDIO, audio_format="mp3", section=(10.0, 20.5))
-    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:audio:1080:mp3:10-20.5"
+    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:audio:1080:mp3:10-20.5:-"
+    spec = replace(best_spec, section=(0.0, 1234567.125))
+    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:best:1080:wav:0-1234567.125:dnxhr"
+
+
+def test_cache_key_distinguishes_best_codec():
+    info = info_for()
+    prores = cache_key(replace(best_spec, best_codec="prores"), info)
+    dnxhr = cache_key(replace(best_spec, best_codec="dnxhr"), info)
+    assert prores != dnxhr and prores.endswith(":prores")
+    # best_codec only matters for the Best preset
+    assert cache_key(replace(video_spec, best_codec="prores"), info) == cache_key(video_spec, info)
 
 
 def test_index_roundtrip_and_lookup(tmp_path):
