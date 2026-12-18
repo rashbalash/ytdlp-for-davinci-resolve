@@ -1,0 +1,5 @@
+Resolve Fetch
+Copyright 2026 <author name>
+
+This product includes software developed by <author name> (https://github.com/<github-user>/resolve-fetch).
+It uses yt-dlp (https://github.com/yt-dlp/yt-dlp), FFmpeg (https://ffmpeg.org) and Deno (https://deno.com), which are downloaded separately under their own licences.
