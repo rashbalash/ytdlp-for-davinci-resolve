@@ -48,3 +48,8 @@ def test_timecode_to_frame_df():
 def test_timecode_to_frame_rejects_garbage():
     with pytest.raises(ValueError):
         timecode_to_frame("1:00", 24, False)
+
+
+def test_parse_time_rejects_non_ascii_digits():
+    with pytest.raises(ValueError):
+        parse_time("١٢")

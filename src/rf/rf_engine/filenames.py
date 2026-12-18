@@ -10,6 +10,12 @@ from rf_engine.media import VideoInfo
 from rf_engine.timecode import format_time
 
 _DROPPED_CATEGORIES = frozenset({"So", "Cs", "Co", "Cc", "Cf"})
+# Emoji remnants outside the dropped categories: variation selectors, ZWJ,
+# keycap combiner and skin-tone modifiers.
+_EMOJI_PARTS = frozenset({"\ufe0e", "\ufe0f", "\u200d", "\u20e3"}) | frozenset(
+    chr(c) for c in range(0x1F3FB, 0x1F400)
+)
+_MAX_BYTES = 180  # headroom under the 255-byte limit for suffix, " (n)" and extension
 _RESERVED_CHARS = '<>:"/\\|?*'
 _RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -23,13 +29,17 @@ def sanitize(name: str, max_len: int = 120) -> str:
     cleaned = "".join(
         " " if ch in _RESERVED_CHARS else ch
         for ch in name
-        if unicodedata.category(ch) not in _DROPPED_CATEGORIES
+        if unicodedata.category(ch) not in _DROPPED_CATEGORIES and ch not in _EMOJI_PARTS
     )
-    cleaned = " ".join(cleaned.split())[:max_len].rstrip(". ")
+    cleaned = " ".join(cleaned.split()).lstrip(".")[:max_len]
+    while len(cleaned.encode("utf-8")) > _MAX_BYTES:
+        cleaned = cleaned[:-1]
+    cleaned = cleaned.rstrip(". ")
     if not cleaned:
         return "download"
-    if cleaned.split(".")[0].rstrip().upper() in _RESERVED_NAMES:
-        cleaned += "_"
+    base, dot, rest = cleaned.partition(".")
+    if base.rstrip().upper() in _RESERVED_NAMES:
+        cleaned = base.rstrip() + "_" + dot + rest
     return cleaned
 
 

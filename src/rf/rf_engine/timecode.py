@@ -6,9 +6,9 @@ import re
 
 _LAST_FIELD = r"\d+(?:\.\d+)?"
 _TIME_FULL_RE = re.compile(
-    rf"^(?:(?P<a>\d+):)?(?:(?P<b>\d+):)?(?P<last>{_LAST_FIELD})$"
+    rf"^(?:(?P<a>\d+):)?(?:(?P<b>\d+):)?(?P<last>{_LAST_FIELD})$", re.ASCII
 )
-_TC_RE = re.compile(r"^(\d+):(\d{2}):(\d{2})[:;](\d{2})$")
+_TC_RE = re.compile(r"^(\d+):(\d{2}):(\d{2})[:;](\d{2})$", re.ASCII)
 
 
 def parse_time(text: str) -> float:

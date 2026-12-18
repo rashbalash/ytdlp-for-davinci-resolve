@@ -73,3 +73,22 @@ def test_unique_path(tmp_path: Path):
     (tmp_path / "x (2).mp4").write_text("a")
     assert unique_path(tmp_path, "x", ".mp4") == tmp_path / "x (3).mp4"
     assert not (tmp_path / "x (3).mp4").exists()
+
+
+def test_sanitize_dotted_reserved_names():
+    assert sanitize("CON.txt") == "CON_.txt"
+    assert sanitize("CON. Live") == "CON_. Live"
+
+
+def test_sanitize_strips_emoji_remnants():
+    assert sanitize("Love ❤️ it 👍🏽 ok 1️⃣ 🏳️‍🌈") == "Love it ok 1"
+
+
+def test_sanitize_limits_utf8_bytes():
+    out = sanitize("東" * 200)
+    assert len(out.encode("utf-8")) <= 180
+    assert out == "東" * 60
+
+
+def test_sanitize_strips_leading_dots():
+    assert sanitize(".hidden") == "hidden"
