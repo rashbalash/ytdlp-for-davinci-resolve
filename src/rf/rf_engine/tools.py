@@ -6,7 +6,9 @@ Everything is checksum-verified before extraction; nothing here ships binaries.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import lzma
 import os
 import re
 import shutil
@@ -15,13 +17,15 @@ import sys
 import tarfile
 import uuid
 import zipfile
+import zlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from rf_engine.config import VERSION, ToolPaths
+from rf_engine.updates import latest_release
 
 MANIFEST_PATH = Path(__file__).with_name("tools_manifest.json")
 TMP_DIRNAME = ".tmp"
@@ -31,6 +35,19 @@ VERSION_TIMEOUT = 15
 _CREATE_NO_WINDOW = 0x08000000
 _SUMS_LINE = re.compile(r"^([0-9a-fA-F]+)\s+\*?(.+?)\s*$")
 _BARE_HASH = re.compile(r"^[0-9a-fA-F]+$")
+_LATEST_RE = re.compile(r"^(https://github\.com/[^/]+/[^/]+)/releases/latest/download/")
+_NET_ERRORS = (OSError, ValueError, http.client.HTTPException)
+_UNPACK_ERRORS = (
+    OSError,
+    RuntimeError,
+    NotImplementedError,
+    EOFError,
+    KeyError,
+    zlib.error,
+    lzma.LZMAError,
+    zipfile.BadZipFile,
+    tarfile.TarError,
+)
 
 # (url, expected sha256) -> verified archive still on disk in tools_dir/.tmp
 _DOWNLOADS: dict[tuple[str, str], Path] = {}
@@ -82,7 +99,7 @@ def tool_paths(tools_dir: Path) -> ToolPaths:
 def parse_sha256sums(text: str, filename: str) -> str | None:
     """Find the lowercase hash for filename in a sha256sum-style listing.
 
-    A file with a single entry ("hash  name" or just "hash") yields that hash.
+    A single bare-hash line yields that hash; otherwise the entry's name must match.
     """
     entries: list[tuple[str, str | None]] = []
     for line in text.splitlines():
@@ -97,7 +114,7 @@ def parse_sha256sums(text: str, filename: str) -> str | None:
     for digest, name in entries:
         if name is not None and name.replace("\\", "/").rsplit("/", 1)[-1] == filename:
             return digest
-    if len(entries) == 1:
+    if len(entries) == 1 and entries[0][1] is None:
         return entries[0][0]
     return None
 
@@ -126,7 +143,7 @@ def _expected_hash(spec: ToolSpec, fetch: Callable) -> str:
     try:
         with fetch(_request(spec.sha256_url), timeout=READ_TIMEOUT) as response:
             text = response.read().decode("utf-8", errors="replace")
-    except (OSError, ValueError) as exc:
+    except _NET_ERRORS as exc:
         raise ToolInstallError(f"Could not fetch the checksum for {spec.name}: {exc}") from exc
     digest = parse_sha256sums(text, _url_basename(spec.url))
     if digest is None:
@@ -203,9 +220,11 @@ def _pick_member(names: list[str], member: str) -> str:
     if member in names:
         return member
     base = member.replace("\\", "/").rsplit("/", 1)[-1]
-    for name in names:
-        if name.replace("\\", "/").rsplit("/", 1)[-1] == base:
-            return name
+    matches = [n for n in names if n.replace("\\", "/").rsplit("/", 1)[-1] == base]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ToolInstallError(f"{member} is ambiguous in the downloaded archive.")
     raise ToolInstallError(f"{member} was not found in the downloaded archive.")
 
 
@@ -232,6 +251,28 @@ def run_quiet(args: list[str]) -> int:
         return 1
 
 
+def _pin_latest(spec: ToolSpec, fetch: Callable) -> ToolSpec:
+    """Turn a GitHub releases/latest URL pair into one pinned to a single resolved tag.
+
+    Avoids a mismatch if a release lands between the binary and checksum requests.
+    Falls back to the unpinned spec if the tag cannot be resolved.
+    """
+    match = _LATEST_RE.match(spec.url)
+    if not match:
+        return spec
+    repo = match.group(1).removeprefix("https://github.com/")
+    release = latest_release(repo, fetch=fetch)
+    if release is None:
+        return spec
+    base = f"{match.group(1)}/releases/download/{release[0]}/"
+    return replace(
+        spec,
+        version=release[0],
+        url=_LATEST_RE.sub(base, spec.url),
+        sha256_url=_LATEST_RE.sub(base, spec.sha256_url) if spec.sha256_url else None,
+    )
+
+
 def install_tool(
     spec: ToolSpec,
     tools_dir: Path,
@@ -244,13 +285,14 @@ def install_tool(
         raise ToolInstallError(f"Unsafe file name: {spec.filename!r}")
     tmp_dir = tools_dir / TMP_DIRNAME
     tmp_dir.mkdir(parents=True, exist_ok=True)
+    spec = _pin_latest(spec, fetch)
     dest = tools_dir / spec.filename
     staged: list[Path] = []
     try:
         expected = _expected_hash(spec, fetch)
         key = (spec.url, expected)
         cached = _DOWNLOADS.get(key)
-        if cached is not None and cached.exists():
+        if cached is not None and cached.exists() and verify_sha256(cached, expected):
             download = cached
             on_progress(1.0)
         else:
@@ -258,7 +300,7 @@ def install_tool(
             staged.append(download)
             try:
                 _download(spec.url, download, fetch, on_progress)
-            except (OSError, ValueError) as exc:
+            except _NET_ERRORS as exc:
                 raise ToolInstallError(f"Download of {spec.name} failed: {exc}") from exc
             if not verify_sha256(download, expected):
                 raise ToolInstallError(
@@ -273,10 +315,14 @@ def install_tool(
         else:
             try:
                 _extract(download, spec, out_path)
-            except (OSError, zipfile.BadZipFile, tarfile.TarError, KeyError) as exc:
+            except ToolInstallError:
+                raise
+            except _UNPACK_ERRORS as exc:
                 raise ToolInstallError(f"Could not unpack {spec.name}: {exc}") from exc
         if sys.platform != "win32":
             os.chmod(out_path, 0o755)
+        if sys.platform == "darwin":
+            _ensure_runs_on_mac(spec, out_path, run)  # before it can replace a working binary
         try:
             os.replace(out_path, dest)
         except OSError as exc:
@@ -285,8 +331,6 @@ def install_tool(
         if spec.archive == "none":
             _DOWNLOADS.pop(key, None)
             _safe_unlink(download)
-        if sys.platform == "darwin":
-            _ensure_runs_on_mac(spec, dest, run)
     finally:
         for leftover in staged:
             _safe_unlink(leftover)
@@ -299,7 +343,7 @@ def _ensure_runs_on_mac(spec: ToolSpec, dest: Path, run: Callable[[list[str]], i
         return
     run(["codesign", "--force", "-s", "-", str(dest)])
     if run(args) != 0:
-        raise ToolInstallError(f"{spec.name} was installed but does not run on this Mac.")
+        raise ToolInstallError(f"{spec.name} does not run on this Mac.")
 
 
 def cleanup_tmp(tools_dir: Path) -> None:

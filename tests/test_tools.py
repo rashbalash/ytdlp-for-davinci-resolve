@@ -135,7 +135,8 @@ def test_parse_sha256sums_binary_marker_case_and_missing():
 
 
 def test_parse_sha256sums_single_hash_files():
-    assert parse_sha256sums("AbCd  whatever.zip\n", "deno.zip") == "abcd"
+    assert parse_sha256sums("AbCd  deno.zip\n", "deno.zip") == "abcd"
+    assert parse_sha256sums("AbCd  whatever.zip\n", "deno.zip") is None
     assert parse_sha256sums("AbCd\n", "deno.zip") == "abcd"
     assert parse_sha256sums("", "deno.zip") is None
 
@@ -323,12 +324,14 @@ def test_install_mac_retries_after_codesign(tmp_path, monkeypatch):
         return next(results)
 
     install_tool(spec(sha256=sha(b"p")), tmp_path, lambda f: None, fetch=fake(b"p"), run=run)
-    dest = str(tmp_path / "deno")
+    staged = calls[0][0]
+    assert Path(staged).parent == tmp_path / ".tmp"  # checked before replacing into place
     assert calls == [
-        [dest, "--version"],
-        ["codesign", "--force", "-s", "-", dest],
-        [dest, "--version"],
+        [staged, "--version"],
+        ["codesign", "--force", "-s", "-", staged],
+        [staged, "--version"],
     ]
+    assert (tmp_path / "deno").read_bytes() == b"p"
 
 
 def test_install_mac_skips_codesign_when_binary_runs(tmp_path, monkeypatch):
@@ -346,7 +349,7 @@ def test_install_mac_skips_codesign_when_binary_runs(tmp_path, monkeypatch):
         fetch=fake(b"p"),
         run=run,
     )
-    assert calls == [[str(tmp_path / "ffmpeg"), "-version"]]
+    assert len(calls) == 1 and calls[0][1:] == ["-version"]
 
 
 def test_install_mac_fails_if_still_broken_after_codesign(tmp_path, monkeypatch):
@@ -427,3 +430,179 @@ def test_update_args_channel(tmp_path):
     paths = _paths(tmp_path, create=False)
     assert update_ytdlp_args(paths, "nightly")[1:] == ["--update-to", "nightly"]
     assert update_ytdlp_args(paths, "stable") == [str(paths.ytdlp), "--update-to", "stable"]
+
+
+def test_mac_broken_binary_never_replaces_working_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    (tmp_path / "deno").write_bytes(b"OLD")
+    with pytest.raises(ToolInstallError):
+        install_tool(
+            spec(sha256=sha(b"new")), tmp_path, lambda f: None, fetch=fake(b"new"), run=lambda a: 1
+        )
+    assert (tmp_path / "deno").read_bytes() == b"OLD"
+
+
+def test_install_replace_failure_keeps_old_binary(tmp_path, monkeypatch):
+    (tmp_path / "deno").write_bytes(b"OLD")
+
+    def locked(src, dst):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(ToolInstallError):
+        install_tool(spec(sha256=sha(b"new")), tmp_path, lambda f: None, fetch=fake(b"new"))
+    assert (tmp_path / "deno").read_bytes() == b"OLD"
+    assert not list((tmp_path / ".tmp").glob("*.out")) if (tmp_path / ".tmp").exists() else True
+
+
+def test_bad_hash_zip_never_reaches_extraction(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("extracted before verifying")
+
+    monkeypatch.setattr(tools, "_extract", boom)
+    data = make_zip({"deno": b"D"})
+    with pytest.raises(ToolInstallError):
+        install_tool(
+            spec(archive="zip", sha256="0" * 64), tmp_path, lambda f: None, fetch=fake(data)
+        )
+    assert not any(tmp_path.iterdir())
+
+
+def test_ambiguous_basename_member_is_rejected(tmp_path):
+    data = make_zip({"a/deno": b"1", "b/deno": b"2"})
+    with pytest.raises(ToolInstallError):
+        install_tool(
+            spec(archive="zip", sha256=sha(data)), tmp_path, lambda f: None, fetch=fake(data)
+        )
+    assert not (tmp_path / "deno").exists()
+
+
+def test_corrupt_archives_become_tool_install_error(tmp_path):
+    for archive in ("zip", "tar.xz"):
+        data = b"this is not an archive at all"
+        with pytest.raises(ToolInstallError):
+            install_tool(
+                spec(archive=archive, sha256=sha(data)), tmp_path, lambda f: None, fetch=fake(data)
+            )
+
+
+def test_extraction_runtime_errors_are_wrapped(tmp_path, monkeypatch):
+    import lzma
+    import zlib
+
+    data = make_zip({"deno": b"D"})
+    for exc in (
+        RuntimeError("x"),
+        NotImplementedError("x"),
+        zlib.error("x"),
+        lzma.LZMAError("x"),
+        EOFError(),
+    ):
+
+        def boom(*a, _exc=exc, **k):
+            raise _exc
+
+        monkeypatch.setattr(tools, "_extract", boom)
+        with pytest.raises(ToolInstallError):
+            install_tool(
+                spec(archive="zip", sha256=sha(data)), tmp_path, lambda f: None, fetch=fake(data)
+            )
+
+
+def test_tampered_cached_archive_is_redownloaded(tmp_path):
+    data = make_zip({"deno": b"D"})
+    f = fake(data)
+    s = spec(archive="zip", sha256=sha(data))
+    install_tool(s, tmp_path, lambda p: None, fetch=f)
+    (cached,) = tools._DOWNLOADS.values()
+    cached.write_bytes(b"tampered")
+    install_tool(s, tmp_path, lambda p: None, fetch=f)
+    assert len(f.calls) == 2
+    assert (tmp_path / "deno").read_bytes() == b"D"
+
+
+def test_http_client_errors_become_tool_install_error(tmp_path):
+    import http.client
+
+    def raising(req, timeout=None):
+        raise http.client.IncompleteRead(b"")
+
+    with pytest.raises(ToolInstallError):
+        install_tool(spec(sha256="0" * 64), tmp_path, lambda p: None, fetch=raising)
+    with pytest.raises(ToolInstallError):
+        install_tool(
+            spec(sha256_url="https://example.invalid/SUMS"), tmp_path, lambda p: None, fetch=raising
+        )
+    assert not any(tmp_path.iterdir())
+
+
+def test_incomplete_read_mid_download_becomes_tool_install_error(tmp_path):
+    import http.client
+
+    class Broken(FakeResponse):
+        def read(self, n=-1):
+            raise http.client.IncompleteRead(b"x")
+
+    with pytest.raises(ToolInstallError):
+        install_tool(
+            spec(sha256="0" * 64),
+            tmp_path,
+            lambda p: None,
+            fetch=lambda r, timeout=None: Broken(b"abc"),
+        )
+    assert not any(tmp_path.iterdir())
+
+
+YT = "https://github.com/yt-dlp/yt-dlp/releases"
+
+
+def _ytdlp_spec():
+    return spec(
+        name="yt-dlp",
+        filename="yt-dlp",
+        url=f"{YT}/latest/download/yt-dlp_macos",
+        sha256_url=f"{YT}/latest/download/SHA2-256SUMS",
+    )
+
+
+def test_ytdlp_latest_is_pinned_to_one_resolved_tag(tmp_path):
+    payload = b"binary"
+    api = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+    f = fake(
+        {
+            api: b'{"tag_name": "2026.12.01", "html_url": "https://x"}',
+            f"{YT}/download/2026.12.01/yt-dlp_macos": payload,
+            f"{YT}/download/2026.12.01/SHA2-256SUMS": f"{sha(payload)}  yt-dlp_macos\n".encode(),
+        }
+    )
+
+    def fetch(req, timeout=None):
+        return f(req, timeout=30)  # the fake asserts the transfer timeout
+
+    install_tool(_ytdlp_spec(), tmp_path, lambda p: None, fetch=fetch)
+    assert (tmp_path / "yt-dlp").read_bytes() == payload
+    assert not any("/latest/download/" in u for u in f.calls)
+
+
+def test_ytdlp_falls_back_to_latest_when_tag_unresolvable(tmp_path):
+    payload = b"binary"
+    f = fake(
+        {
+            f"{YT}/latest/download/yt-dlp_macos": payload,
+            f"{YT}/latest/download/SHA2-256SUMS": f"{sha(payload)}  yt-dlp_macos\n".encode(),
+        }
+    )
+
+    def fetch(req, timeout=None):
+        if "api.github.com" in req.full_url:
+            raise URLError("rate limited")
+        return f(req, timeout=30)
+
+    install_tool(_ytdlp_spec(), tmp_path, lambda p: None, fetch=fetch)
+    assert (tmp_path / "yt-dlp").read_bytes() == payload
+
+
+def test_manifest_mac_deno_hashes_are_pinned():
+    for key in ("mac-arm64", "mac-x64"):
+        (deno,) = [t for t in load_manifest(key) if t.name == "deno"]
+        assert deno.sha256 and len(deno.sha256) == 64 and deno.sha256_url is None

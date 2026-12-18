@@ -43,7 +43,7 @@ def latest_release(repo: str, fetch: Callable = urlopen) -> tuple[str, str] | No
         with fetch(request, timeout=5) as response:
             data = json.loads(response.read().decode("utf-8"))
         tag, url = data["tag_name"], data["html_url"]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except Exception:  # contract: never raises  # noqa: BLE001
         return None
     if not isinstance(tag, str) or not isinstance(url, str):
         return None

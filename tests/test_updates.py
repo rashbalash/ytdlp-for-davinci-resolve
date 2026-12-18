@@ -85,3 +85,12 @@ def test_latest_release_handles_timeout_bad_json_and_missing_keys():
         is None
     )
     assert latest_release("u/r", fetch=lambda r, timeout=None: FakeResponse(b"[1, 2]")) is None
+
+
+def test_latest_release_handles_http_client_errors():
+    import http.client
+
+    def raising(req, timeout=None):
+        raise http.client.IncompleteRead(b"")
+
+    assert latest_release("u/r", fetch=raising) is None
