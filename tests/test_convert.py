@@ -127,8 +127,9 @@ def test_ffmpeg_args_copy_video_has_no_rate():
 
 def test_ffmpeg_args_prores():
     a = ffmpeg_args(ConversionPlan("prores", "pcm24", 24.0, "mov"), src, Path("o.mov"), tools)
-    assert_seq(a, ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le",
-                   "-r", "24", "-fps_mode", "cfr", "-c:a", "pcm_s24le", "-ar", "48000"])
+    assert_seq(a, ["-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0",
+                   "-pix_fmt", "yuv422p10le", "-r", "24", "-fps_mode", "cfr",
+                   "-c:a", "pcm_s24le", "-ar", "48000"])
     assert "-movflags" not in a
 
 
@@ -146,7 +147,7 @@ def test_ffmpeg_args_mp3():
 
 def test_ffmpeg_args_wav():
     a = ffmpeg_args(ConversionPlan(None, "pcm24", None, "wav"), src, Path("o.wav"), tools)
-    assert_seq(a, ["-vn", "-c:a", "pcm_s24le", "-ar", "48000"])
+    assert_seq(a, ["-vn", "-map", "0:a:0", "-c:a", "pcm_s24le", "-ar", "48000"])
 
 
 def test_ffprobe_args():
@@ -173,3 +174,31 @@ def test_estimate_for_quality():
     assert estimate_for_quality("prores", 1080, 60) == expect_1080
     expect_2160 = estimate_size_bytes("dnxhr", 3840, 2160, 30, 60)
     assert estimate_for_quality("dnxhr", 2160, 60) == expect_2160
+
+
+EVEN = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
+
+@pytest.mark.parametrize("video", ["h264", "prores", "dnxhr"])
+def test_ffmpeg_args_even_scale_on_reencode(video):
+    a = ffmpeg_args(ConversionPlan(video, "aac", 30.0, "mp4"), src, dst, tools)
+    assert a[a.index("-vf") + 1] == EVEN
+    assert a.index("-vf") < a.index("-r")
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [ConversionPlan("copy", "aac", None, "mp4"), ConversionPlan(None, "pcm24", None, "wav"),
+     ConversionPlan(None, "mp3", None, "mp3")],
+)
+def test_ffmpeg_args_no_scale_on_copy_or_audio(plan):
+    assert "-vf" not in ffmpeg_args(plan, src, dst, tools)
+
+
+def test_non_mp4_good_source_is_remuxed():
+    plan = plan_conversion(video_spec, probe(), ".mkv")
+    assert plan == ConversionPlan("copy", "copy", None, "mp4")
+
+
+def test_mp4_extension_case_insensitive():
+    assert plan_conversion(video_spec, probe(), ".MP4") is None

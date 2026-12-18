@@ -13,10 +13,14 @@ DEFAULT_FPS = 30.0
 
 _RATE_STRINGS = {23.976: "24000/1001", 29.97: "30000/1001", 59.94: "60000/1001"}
 
+_EVEN_SCALE = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
 _VIDEO_ARGS = {
     "copy": ["-c:v", "copy"],
     "h264": ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"],
-    "prores": ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"],
+    "prores": [
+        "-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0", "-pix_fmt", "yuv422p10le",
+    ],
     "dnxhr": ["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"],
 }
 
@@ -46,7 +50,9 @@ def _target_fps(probe: MediaProbe) -> float:
     return nearest_standard_rate(probe.fps) if probe.fps else DEFAULT_FPS
 
 
-def plan_conversion(spec: JobSpec, probe: MediaProbe) -> ConversionPlan | None:
+def plan_conversion(
+    spec: JobSpec, probe: MediaProbe, src_ext: str = ".mp4"
+) -> ConversionPlan | None:
     """Return the conversion needed, or None when the file is already final."""
     if spec.preset is Preset.AUDIO:
         if spec.audio_format == "mp3":
@@ -58,6 +64,8 @@ def plan_conversion(spec: JobSpec, probe: MediaProbe) -> ConversionPlan | None:
         return ConversionPlan(spec.best_codec, "pcm24", _target_fps(probe), "mov")
     if probe.vcodec == "h264" and probe.is_cfr:
         if probe.acodec == "aac" and probe.sample_rate == 48000:
+            if src_ext.lower() != ".mp4":
+                return ConversionPlan("copy", "copy", None, "mp4")  # remux only
             return None
         return ConversionPlan("copy", "aac", None, "mp4")
     return ConversionPlan("h264", "aac", _target_fps(probe), "mp4")
@@ -76,6 +84,8 @@ def ffmpeg_args(plan: ConversionPlan, src: Path, dst: Path, tools: ToolPaths) ->
         args += ["-vn", "-map", "0:a:0"]
     else:
         args += ["-map", "0:v:0", "-map", "0:a:0?", *_VIDEO_ARGS[plan.video]]
+        if plan.video != "copy":
+            args += ["-vf", _EVEN_SCALE]  # encoders need even dimensions
         if plan.fps is not None:
             args += ["-r", _rate_string(plan.fps), "-fps_mode", "cfr"]
     args += _AUDIO_ARGS[plan.audio]
