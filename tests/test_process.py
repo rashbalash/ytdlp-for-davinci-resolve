@@ -26,7 +26,6 @@ def collect(p: ManagedProcess, timeout: float = 5.0) -> list[str]:
     while time.monotonic() < end:
         lines += p.read_lines()
         if p.poll() is not None:
-            time.sleep(0.2)  # let the reader thread finish
             lines += p.read_lines()
             return lines
         time.sleep(0.02)
@@ -100,7 +99,6 @@ def test_lines_remain_after_exit():
     p = ManagedProcess([sys.executable, "-c", "print('x');print('y')"])
     p.start()
     wait_until(lambda: p.poll() is not None)
-    time.sleep(0.3)
     assert p.read_lines() == ["x", "y"]
     assert p.read_lines() == []
 
@@ -119,15 +117,15 @@ def test_cancel_kills_child_tree(tmp_path):
     try:
         wait_until(lambda: pidfile.exists() and pidfile.read_text().strip())
         gpid = int(pidfile.read_text())
-        assert pid_alive(p._proc.pid) and pid_alive(gpid)
+        assert pid_alive(p.pid) and pid_alive(gpid)
         t0 = time.monotonic()
         p.cancel()
-        assert time.monotonic() - t0 < 6
-        wait_until(lambda: not pid_alive(p._proc.pid) and not pid_alive(gpid))
+        assert time.monotonic() - t0 <= 5.5
+        wait_until(lambda: not pid_alive(p.pid) and not pid_alive(gpid))
         assert p.poll() is not None
     finally:
-        if p._proc is not None:
-            force_kill(p._proc.pid)
+        if p.pid is not None:
+            force_kill(p.pid)
         if gpid is not None:
             force_kill(gpid)
 
@@ -191,3 +189,57 @@ def test_output_tail_keeps_last_lines():
     p.start()
     collect(p)
     assert p.output_tail(10) == "\n".join(str(i) for i in range(490, 500))
+
+
+def test_final_output_not_lost_after_poll_reports_exit():
+    code = "print(('x'*99+'\\n')*3000, end='');print('LAST')"
+    for _ in range(5):
+        p = ManagedProcess([sys.executable, "-c", code])
+        p.start()
+        lines: list[str] = []
+        end = time.monotonic() + 10
+        while p.poll() is None:
+            assert time.monotonic() < end
+            lines += p.read_lines()
+            time.sleep(0.005)
+        lines += p.read_lines()
+        assert lines[-1] == "LAST"
+        assert len(lines) == 3001
+
+
+def test_cr_only_lines_delivered_before_exit():
+    code = (
+        "import sys,time\n"
+        "for i in range(5):\n"
+        "    sys.stdout.buffer.write(b'frame=%d\\r' % i); sys.stdout.flush(); time.sleep(0.2)\n"
+        "time.sleep(1)\n"
+    )
+    p = ManagedProcess([sys.executable, "-c", code])
+    p.start()
+    got: list[str] = []
+    end = time.monotonic() + 5
+    while not got and time.monotonic() < end:
+        got += p.read_lines()
+        time.sleep(0.02)
+    assert got and got[0].startswith("frame=")
+    assert p.poll() is None
+    collect(p)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_cancel_kills_child_ignoring_sigterm():
+    code = (
+        "import signal,time;signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+        "print('up',flush=True);time.sleep(60)"
+    )
+    p = ManagedProcess([sys.executable, "-c", code])
+    p.start()
+    try:
+        wait_until(lambda: p.read_lines() == ["up"])
+        t0 = time.monotonic()
+        p.cancel()
+        assert time.monotonic() - t0 <= 5.5
+        assert p.pid is not None and not pid_alive(p.pid)
+    finally:
+        if p.pid is not None:
+            force_kill(p.pid)
