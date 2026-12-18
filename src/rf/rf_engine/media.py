@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 STANDARD_RATES = (23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0)
 _CFR_TOLERANCE = 0.01
+_MAX_SANE_FPS = 240
 
 
 class LiveNotSupported(Exception):
@@ -44,10 +45,11 @@ def parse_video_info(data: dict) -> VideoInfo:
     for key in ("id", "title", "webpage_url"):
         if not data.get(key):
             raise ValueError(f"yt-dlp info is missing required field: {key}")
+    # Single-format extractors have no formats[]; treat the top-level data as one format.
+    formats = data.get("formats") or [data]
+    video_formats = [f for f in formats if f.get("vcodec") != "none"]
     heights = {
-        int(f["height"])
-        for f in data.get("formats") or []
-        if f.get("vcodec") not in (None, "none") and isinstance(f.get("height"), (int, float))
+        int(f["height"]) for f in video_formats if isinstance(f.get("height"), (int, float))
     }
     duration = data.get("duration")
     return VideoInfo(
@@ -60,7 +62,7 @@ def parse_video_info(data: dict) -> VideoInfo:
         webpage_url=data["webpage_url"],
         thumbnail=data.get("thumbnail"),
         heights=sorted(heights, reverse=True),
-        has_video=bool(heights),
+        has_video=bool(video_formats),
     )
 
 
@@ -76,40 +78,45 @@ def _rate(value: object) -> float | None:
         return None
 
 
-def _int(value: object) -> int | None:
+def _num(value: object, cast: type[int] | type[float]) -> int | float | None:
     try:
-        return int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-
-
-def _float(value: object) -> float | None:
-    try:
-        return float(value)  # type: ignore[arg-type]
+        return cast(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
 
 
 def parse_ffprobe(data: dict) -> MediaProbe:
     streams = data.get("streams") or []
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    video = next(
+        (
+            s
+            for s in streams
+            if s.get("codec_type") == "video"
+            and (s.get("disposition") or {}).get("attached_pic") != 1
+        ),
+        None,
+    )
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     fps = None
     is_cfr = False
     if video:
         avg = _rate(video.get("avg_frame_rate"))
         raw = _rate(video.get("r_frame_rate"))
-        fps = round(avg or raw, 3) if (avg or raw) else None
+        if avg is not None and avg <= 0:
+            avg = None
+        if raw is not None and not 0 < raw <= _MAX_SANE_FPS:
+            raw = None
+        fps = round(avg if avg is not None else raw, 3) if (avg or raw) else None
         is_cfr = avg is not None and raw is not None and abs(raw - avg) <= _CFR_TOLERANCE
     return MediaProbe(
         vcodec=video.get("codec_name") if video else None,
         acodec=audio.get("codec_name") if audio else None,
-        width=_int(video.get("width")) if video else None,
-        height=_int(video.get("height")) if video else None,
+        width=_num(video.get("width"), int) if video else None,
+        height=_num(video.get("height"), int) if video else None,
         fps=fps,
         is_cfr=is_cfr,
-        sample_rate=_int(audio.get("sample_rate")) if audio else None,
-        duration=_float((data.get("format") or {}).get("duration")),
+        sample_rate=_num(audio.get("sample_rate"), int) if audio else None,
+        duration=_num((data.get("format") or {}).get("duration"), float),
     )
 
 

@@ -50,7 +50,20 @@ def test_live_fixture_and_is_live_flag_rejected():
 def test_optional_fields_default_to_none():
     i = parse_video_info(BASE)
     assert (i.uploader, i.upload_date, i.duration, i.thumbnail) == (None, None, None, None)
-    assert i.heights == [] and i.has_video is False
+    assert i.heights == []
+
+
+def test_format_without_height_or_vcodec_still_counts_as_video():
+    i = parse_video_info({**BASE, "formats": [{"format_id": "a", "vcodec": "avc1"}]})
+    assert i.has_video is True and i.heights == []
+    i = parse_video_info({**BASE, "formats": [{"format_id": "b", "height": 720}]})
+    assert i.has_video is True and i.heights == [720]
+
+
+def test_empty_formats_fall_back_to_top_level():
+    assert parse_video_info({**BASE, "vcodec": "none"}).has_video is False
+    i = parse_video_info({**BASE, "vcodec": "h264", "height": 480})
+    assert i.has_video is True and i.heights == [480]
 
 
 @pytest.mark.parametrize("missing", ["id", "title", "webpage_url"])
@@ -83,3 +96,31 @@ def test_nearest_standard_rate():
     assert nearest_standard_rate(24.5) == 24.0
     assert nearest_standard_rate(59.0) == 59.94
     assert 25.0 in STANDARD_RATES
+
+
+def test_ffprobe_attached_picture_is_not_video():
+    cover = {
+        "codec_type": "video",
+        "codec_name": "mjpeg",
+        "width": 500,
+        "height": 500,
+        "r_frame_rate": "90000/1",
+        "avg_frame_rate": "0/0",
+        "disposition": {"attached_pic": 1},
+    }
+    audio = {"codec_type": "audio", "codec_name": "mp3", "sample_rate": "44100"}
+    p = parse_ffprobe({"streams": [audio, cover], "format": {"duration": "5.0"}})
+    assert p.vcodec is None and p.fps is None and p.is_cfr is False
+    assert p.acodec == "mp3" and p.sample_rate == 44100 and p.duration == 5.0
+
+
+def test_ffprobe_missing_average_rate():
+    def probe(avg, raw):
+        v = {"codec_type": "video", "codec_name": "h264", "avg_frame_rate": avg,
+             "r_frame_rate": raw}
+        return parse_ffprobe({"streams": [v]})
+
+    p = probe("0/0", "25/1")
+    assert p.fps == 25.0 and p.is_cfr is False
+    p = probe("0/0", "90000/1")
+    assert p.fps is None and p.is_cfr is False
