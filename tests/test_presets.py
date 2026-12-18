@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import pytest
+
+from rf_engine.config import ToolPaths
+from rf_engine.media import VideoInfo
+from rf_engine.presets import (
+    JobSpec,
+    Preset,
+    adjust_spec,
+    format_selector,
+    ytdlp_download_args,
+    ytdlp_info_args,
+)
+
+URL = "https://www.youtube.com/watch?v=abc"
+
+
+@pytest.fixture
+def tools(tmp_path):
+    b = tmp_path / "bin"
+    return ToolPaths(b / "yt-dlp", b / "ffmpeg", b / "ffprobe", b / "deno")
+
+
+def make_info(has_video=True):
+    return VideoInfo("abc", "youtube", "T", None, None, 10.0, URL, None, [1080], has_video)
+
+
+@pytest.fixture
+def info():
+    return make_info()
+
+
+@pytest.fixture
+def audio_info():
+    return make_info(False)
+
+
+def spec(preset, quality, section=None, url=URL):
+    return JobSpec(url, preset, quality, "wav", section, "dnxhr")
+
+
+def test_video_above_1080_switches_to_best(info):
+    s, notes = adjust_spec(spec(Preset.VIDEO, 2160), info)
+    assert s.preset is Preset.BEST
+    assert notes == ["YouTube has no H.264 above 1080p — switched to Best quality."]
+
+
+def test_video_1080_unchanged(info):
+    s0 = spec(Preset.VIDEO, 1080)
+    assert adjust_spec(s0, info) == (s0, [])
+
+
+def test_audio_only_source_falls_back_to_audio(audio_info):
+    for p in (Preset.VIDEO, Preset.BEST):
+        s, notes = adjust_spec(spec(p, 2160), audio_info)
+        assert s.preset is Preset.AUDIO
+        assert notes == ["This link has no video — downloading audio only."]
+
+
+def test_format_selector_video():
+    assert format_selector(spec(Preset.VIDEO, 720)) == (
+        "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=720]"
+        "/bv*[height<=720]+ba/b[height<=720]/b"
+    )
+
+
+def test_format_selector_best_prefers_sdr():
+    assert format_selector(spec(Preset.BEST, 2160)) == (
+        "bv*[height<=2160][dynamic_range=SDR]+ba/bv*[height<=2160]+ba/b"
+    )
+
+
+def test_format_selector_audio():
+    assert format_selector(spec(Preset.AUDIO, 1080)) == "ba/b"
+
+
+def test_download_args_core(tools):
+    a = ytdlp_download_args(spec(Preset.VIDEO, 1080), "/out/x.%(ext)s", tools)
+    assert a[0] == str(tools.ytdlp)
+    for flag in ["--no-playlist", "--newline", "--no-mtime", "--windows-filenames"]:
+        assert flag in a
+    assert a[a.index("-o") + 1] == "/out/x.%(ext)s"
+    assert a[a.index("-f") + 1] == format_selector(spec(Preset.VIDEO, 1080))
+    assert a[a.index("--ffmpeg-location") + 1] == str(tools.ffmpeg.parent)
+    assert a[a.index("--js-runtimes") + 1] == f"deno:{tools.deno}"
+    assert a[a.index("--merge-output-format") + 1] == "mp4"
+    assert a[-1] == URL
+    assert all(isinstance(x, str) for x in a)
+
+
+def test_merge_format_best_and_audio(tools):
+    best = ytdlp_download_args(spec(Preset.BEST, 1080), "x", tools)
+    assert best[best.index("--merge-output-format") + 1] == "mkv"
+    audio = ytdlp_download_args(spec(Preset.AUDIO, 1080), "x", tools)
+    assert "--merge-output-format" not in audio
+    assert audio[audio.index("-f") + 1] == "ba/b"
+
+
+def test_section_args(tools):
+    a = ytdlp_download_args(spec(Preset.VIDEO, 1080, (90, 120)), "x", tools)
+    assert a[a.index("--download-sections") + 1] == "*90-120"
+    assert "--force-keyframes-at-cuts" in a
+    b = ytdlp_download_args(spec(Preset.VIDEO, 1080, (90.0, 120.5)), "x", tools)
+    assert b[b.index("--download-sections") + 1] == "*90-120.5"
+    assert "--download-sections" not in ytdlp_download_args(spec(Preset.VIDEO, 1080), "x", tools)
+
+
+def test_progress_and_path_templates_present(tools):
+    a = ytdlp_download_args(spec(Preset.VIDEO, 1080), "x", tools)
+    assert a[a.index("--progress-template") + 1].startswith("download:RFPROG ")
+    assert a[a.index("--print") + 1] == "after_move:RFPATH %(filepath)s"
+
+
+def test_args_keep_unicode_paths_as_single_items(tmp_path, tools):
+    out = str(tmp_path / "José Ñ" / "My clip.%(ext)s")
+    assert out in ytdlp_download_args(spec(Preset.AUDIO, 1080), out, tools)
+
+
+def test_info_args(tools):
+    assert ytdlp_info_args(URL, tools)[1:] == [
+        "-J", "--no-playlist", "--js-runtimes", f"deno:{tools.deno}", URL,
+    ]
+    assert ytdlp_info_args(URL, tools)[0] == str(tools.ytdlp)
