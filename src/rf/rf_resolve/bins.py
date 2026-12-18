@@ -99,7 +99,8 @@ def create_bin(media_pool, parent: BinNode, name: str) -> BinNode:
 def import_file(media_pool, folder, path: Path):
     previous = media_pool.GetCurrentFolder()
     try:
-        media_pool.SetCurrentFolder(folder)
+        if not media_pool.SetCurrentFolder(folder):
+            raise RuntimeError(f"Couldn't open bin {folder.GetName()}")
         items = media_pool.ImportMedia([str(path)])
         return items[0] if items else None
     finally:

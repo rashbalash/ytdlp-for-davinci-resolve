@@ -22,6 +22,7 @@ def pool():
 
 def run(tl, audio_only=False, duration=2.0):
     p = pool()
+    p.timeline = tl
     item = FakeMediaPoolItem()
     msg = place_at_playhead(FakeProject(tl), p, item, duration, audio_only)
     return msg, p, item
@@ -61,12 +62,27 @@ def test_place_adds_track_when_all_busy():
 
 
 def test_place_mismatched_track_counts():
-    # video has 1 busy track, audio has 3 free: index 2 needs a video track that doesn't exist
+    # V1 busy (1 video track); A1 busy, A2/A3 free -> index 2 needs only a new video track
     tl = FakeTimeline(video=[[BUSY]], audio=[[BUSY], [], []])
     msg, p, _ = run(tl)
-    assert tl.add_track_calls == ["video", "video", "video", "audio"]
-    assert p.appended[0][0]["trackIndex"] == 4
-    assert tl.GetTrackCount("video") == 4 and tl.GetTrackCount("audio") == 4
+    assert msg is None
+    assert tl.add_track_calls == ["video"]
+    assert p.appended[0][0]["trackIndex"] == 2
+
+
+def test_place_add_track_failure_returns_message():
+    tl = FakeTimeline(video=[[BUSY]], audio=[[BUSY]])
+    tl.add_track_ok = False
+    msg, p, _ = run(tl)
+    assert msg == FAIL and p.appended == []
+
+
+def test_place_logs_swallowed_exception(caplog):
+    tl = FakeTimeline()
+    tl.raise_on_timecode = True
+    with caplog.at_level("ERROR", logger="resolve_fetch"):
+        run(tl)
+    assert any(r.name == "resolve_fetch" and r.exc_info for r in caplog.records)
 
 
 def test_place_audio_only_ignores_video_tracks():

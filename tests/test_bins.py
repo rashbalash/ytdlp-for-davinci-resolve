@@ -64,13 +64,9 @@ def test_current_folder_not_in_tree():
 
 
 def test_current_folder_matched_by_unique_id():
-    class IdFolder(FakeFolder):
-        def GetUniqueId(self):
-            return "id-" + self.GetName()
-
-    a = IdFolder("A")
-    root = IdFolder("Master", [a])
-    pool = FakeMediaPool(root, current=IdFolder("A"))  # distinct object, same id as a
+    a = FakeFolder("A", uid="same")
+    root = FakeFolder("Master", [a])
+    pool = FakeMediaPool(root, current=FakeFolder("A", uid="same"))  # other object, same id
     node, _ = resolve_target_bin(pool, None)
     assert node.folder is a
 
@@ -117,3 +113,11 @@ def test_import_restores_folder_even_on_error():
     with pytest.raises(RuntimeError):
         import_file(pool, downloads, Path("a.mp4"))
     assert pool.GetCurrentFolder() is footage
+
+
+def test_import_raises_when_folder_cannot_be_opened():
+    pool, _, footage, downloads, _ = make_pool()
+    pool.set_current_ok = False
+    with pytest.raises(RuntimeError, match="Couldn't open bin Downloads"):
+        import_file(pool, downloads, Path("a.mp4"))
+    assert pool.imported == [] and pool.GetCurrentFolder() is footage

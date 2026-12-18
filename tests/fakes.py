@@ -4,9 +4,15 @@ from __future__ import annotations
 
 
 class FakeFolder:
-    def __init__(self, name: str, subfolders: list[FakeFolder] | None = None):
+    def __init__(
+        self, name: str, subfolders: list[FakeFolder] | None = None, uid: str | None = None
+    ):
         self._name = name
         self.subfolders = list(subfolders or [])
+        self._uid = uid or f"uid-{id(self)}"
+
+    def GetUniqueId(self) -> str:
+        return self._uid
 
     def GetName(self) -> str:
         return self._name
@@ -40,6 +46,8 @@ class FakeMediaPool:
         self.add_returns_none = False
         self.appended: list[list[dict]] = []
         self.append_result: list | None = None
+        self.timeline: FakeTimeline | None = None  # lets AppendToTimeline validate tracks
+        self.set_current_ok = True
 
     def GetRootFolder(self) -> FakeFolder:
         return self.root
@@ -48,6 +56,8 @@ class FakeMediaPool:
         return self.current
 
     def SetCurrentFolder(self, folder: FakeFolder) -> bool:
+        if not self.set_current_ok:
+            return False
         self.current = folder
         return True
 
@@ -67,6 +77,11 @@ class FakeMediaPool:
 
     def AppendToTimeline(self, infos: list[dict]):
         self.appended.append(infos)
+        if self.timeline is not None:
+            for info in infos:
+                kinds = ["audio"] if info.get("mediaType") == 2 else ["video", "audio"]
+                if any(info["trackIndex"] > self.timeline.GetTrackCount(k) for k in kinds):
+                    return []
         if self.append_result is not None:
             return self.append_result
         return [FakeTimelineItem(0, 0)]
@@ -101,6 +116,7 @@ class FakeTimeline:
         }
         self.add_track_calls: list[str] = []
         self.raise_on_timecode = False
+        self.add_track_ok = True
 
     def GetCurrentTimecode(self) -> str:
         if self.raise_on_timecode:
@@ -118,6 +134,8 @@ class FakeTimeline:
 
     def AddTrack(self, kind: str) -> bool:
         self.add_track_calls.append(kind)
+        if not self.add_track_ok:
+            return False
         self.tracks[kind].append([])
         return True
 

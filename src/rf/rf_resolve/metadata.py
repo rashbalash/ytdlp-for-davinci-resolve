@@ -18,11 +18,10 @@ def source_metadata(info: VideoInfo, downloaded: date) -> dict[str, str]:
     if info.upload_date and len(info.upload_date) == 8:
         parts.append(f"uploaded {_iso(info.upload_date)}")
     parts.append(f"downloaded {downloaded.isoformat()}")
-    return {
-        "Description": info.title,
-        "Comments": " · ".join(parts),
-        "Keywords": info.uploader or "",
-    }
+    md = {"Description": info.title, "Comments": " · ".join(parts)}
+    if info.uploader:
+        md["Keywords"] = info.uploader
+    return md
 
 
 def apply_metadata(item, md: dict[str, str]) -> bool:

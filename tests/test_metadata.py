@@ -31,7 +31,7 @@ def test_source_metadata():
 def test_source_metadata_without_uploader():
     md = source_metadata(make_info(uploader=None, upload_date=None, webpage_url="https://x"), D)
     assert md["Comments"] == "Source: https://x · downloaded 2026-12-18"
-    assert "Keywords" in md and md["Keywords"] == ""
+    assert "Keywords" not in md
 
 
 def test_source_metadata_date_only():

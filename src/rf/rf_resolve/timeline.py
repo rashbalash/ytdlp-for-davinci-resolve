@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 
 from rf_engine.timecode import timecode_to_frame
@@ -20,13 +21,13 @@ def _is_free(timeline, kind: str, index: int, rec: int, length: int) -> bool:
 def _choose_track(timeline, rec: int, length: int, audio_only: bool) -> int:
     kinds = ["audio"] if audio_only else ["video", "audio"]
     counts = {k: timeline.GetTrackCount(k) for k in kinds}
-    for i in range(1, max(counts.values()) + 1):
-        if all(i <= counts[k] and _is_free(timeline, k, i, rec, length) for k in kinds):
-            return i
-    index = max(counts.values()) + 1
+    index = 1
+    while not all(index > counts[k] or _is_free(timeline, k, index, rec, length) for k in kinds):
+        index += 1
     for k in kinds:
         for _ in range(index - counts[k]):
-            timeline.AddTrack(k)
+            if not timeline.AddTrack(k):
+                raise RuntimeError(f"Couldn't add a {k} track")
     return index
 
 
@@ -46,5 +47,6 @@ def place_at_playhead(project, media_pool, item, duration_s: float, audio_only: 
             info["mediaType"] = 2
         placed = media_pool.AppendToTimeline([info])
     except Exception:
+        logging.getLogger("resolve_fetch").exception("Placing the clip on the timeline failed")
         return PLACE_FAILED
     return None if placed else PLACE_FAILED
