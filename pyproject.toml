@@ -13,6 +13,9 @@ dev = ["pytest", "ruff"]
 [tool.pytest.ini_options]
 pythonpath = ["src/rf"]
 testpaths = ["tests"]
+markers = [
+    "live: downloads real media with the real tools (opt-in: RF_LIVE=1)",
+]
 
 [tool.ruff]
 line-length = 100
