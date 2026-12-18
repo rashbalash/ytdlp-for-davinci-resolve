@@ -46,18 +46,22 @@ MESSAGES: dict[ErrorKind, str] = {
 _RULES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
     (ErrorKind.BOT_CHECK, ("not a bot",)),
     (ErrorKind.AGE_RESTRICTED, ("confirm your age", "age-restricted", "age restricted")),
-    (ErrorKind.LIVE, ("is live", "live event", "premieres in", "this live event")),
+    (ErrorKind.LIVE, ("this live event", "is a live", "premieres in", "live event will begin")),
     (
         ErrorKind.UNAVAILABLE,
         ("private video", "video unavailable", "has been removed",
-         "this video is unavailable", "video has been removed"),
+         "this video is unavailable", "video has been removed",
+         "video is no longer available", "this video is private"),
     ),
     (
         ErrorKind.UPDATE_NEEDED,
         ("nsig extraction failed", "signature extraction failed",
          "http error 403", "requested format is not available"),
     ),
-    (ErrorKind.LOGIN_REQUIRED, ("login required", "log in", "sign in", "cookies", "account")),
+    (
+        ErrorKind.LOGIN_REQUIRED,
+        ("login required", "cookies", "log in to", "please sign in", "requires authentication"),
+    ),
     (
         ErrorKind.NETWORK,
         ("getaddrinfo", "errno 11001", "timed out", "name or service not known",

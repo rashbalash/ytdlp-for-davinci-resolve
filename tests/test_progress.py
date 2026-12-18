@@ -32,10 +32,24 @@ def test_ytdlp_clamped():
     assert parse_ytdlp_line("RFPROG 2000 1000 NA NA").fraction == 1.0
 
 
-@pytest.mark.parametrize("line", ["RFPROG", "RFPROG a b c d", "RFPROG 1 2 3", "RFPROG NA NA NA NA"])
-def test_ytdlp_malformed_never_raises(line):
-    result = parse_ytdlp_line(line)
-    assert result is None or result.fraction is None
+@pytest.mark.parametrize(
+    "line", ["RFPROG", "RFPROG 1 2 3", "RFPROG 1 2 3 4 5", "PROG 1 2 3 4", "", "RFPROGRESS 1 2 3 4"]
+)
+def test_ytdlp_malformed_returns_none(line):
+    assert parse_ytdlp_line(line) is None
+
+
+@pytest.mark.parametrize("line", ["RFPROG a b c d", "RFPROG NA NA NA NA"])
+def test_ytdlp_unparseable_fields(line):
+    assert parse_ytdlp_line(line) == Progress("download", None, None)
+
+
+def test_ytdlp_zero_total_falls_back_to_estimate():
+    assert parse_ytdlp_line("RFPROG 250 0 1000 NA").fraction == 0.25
+
+
+def test_ytdlp_negative_eta_is_none():
+    assert parse_ytdlp_line("RFPROG 500 1000 NA -5").eta_s is None
 
 
 def test_ytdlp_path():

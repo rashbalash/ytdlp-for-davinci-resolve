@@ -27,6 +27,17 @@ from rf_engine.errors import MESSAGES, ErrorKind, UserError, map_error
         ("ERROR: Unsupported URL: https://example.com", ErrorKind.UNSUPPORTED_URL),
         ("something odd", ErrorKind.GENERIC),
         ("", ErrorKind.GENERIC),
+        (
+            "ERROR: [youtube] x: This video is no longer available because the YouTube "
+            "account associated with this video has been terminated.",
+            ErrorKind.UNAVAILABLE,
+        ),
+        ("ERROR: [site] x: Please sign in to view this", ErrorKind.LOGIN_REQUIRED),
+        ("ERROR: [site] x: cookies", ErrorKind.LOGIN_REQUIRED),
+        ("ERROR: [youtube] x: This is a live stream", ErrorKind.LIVE),
+        ("ERROR: [youtube] x: This video is private", ErrorKind.UNAVAILABLE),
+        ("ERROR: x: signature extraction failed", ErrorKind.UPDATE_NEEDED),
+        ("ERROR: x: timed out", ErrorKind.NETWORK),
         ("ERROR: [youtube] x: This live event will begin in 2 hours", ErrorKind.LIVE),
         ("ERROR: [youtube] x: Premieres in 3 days", ErrorKind.LIVE),
         ("ERROR: [youtube] x: This video is unavailable", ErrorKind.UNAVAILABLE),
