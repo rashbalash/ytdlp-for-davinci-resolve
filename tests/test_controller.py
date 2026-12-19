@@ -61,6 +61,7 @@ class FakeView:
         self.clipboard: list[str] = []
         self.clipboard_ok = True
         self.settings_applied = None
+        self.preset = None
 
     def apply_settings(self, s, qualities, quality):
         self.settings_applied = (s.preset, s.audio_format, s.add_to_timeline)
@@ -103,6 +104,9 @@ class FakeView:
 
     def set_preset_controls(self, audio):
         self.audio_controls = audio
+
+    def set_preset(self, value):
+        self.preset = value
 
     def set_bins(self, root, selected):
         self.bins = (root, selected)
@@ -812,3 +816,49 @@ def test_folder_change_between_link_fetches_continues_on_new_runner(env, tmp_pat
     c.on_timer()
     assert env.view.queue == [("Clip", "Ready"), ("Other", "Ready")]
     assert env.view.status == "Ready"
+
+
+# --- Video above 1080p ------------------------------------------------------------------
+
+
+def fetched(c, env, heights=(2160, 1440, 1080, 720)):
+    c.fetch(URL)
+    fetch = env.runners[0].fetches[-1]
+    fetch.info, fetch.state = vinfo(heights=heights, duration=600.0), JobState.DONE
+    c.on_timer()
+    return fetch
+
+
+def test_choosing_above_1080_with_video_switches_to_best_at_once(env):
+    c = env.started()
+    fetched(c, env)
+    assert c.settings.preset == "video" and env.view.size_hint is None
+    c.set_quality(2160)
+    assert env.view.preset == "best"
+    assert NOTE_NO_H264 in env.view.status
+    assert env.view.size_hint is not None and env.view.size_hint.endswith("after conversion")
+    s = load_settings(env.paths.settings)
+    assert (s.preset, s.quality) == ("best", 2160)
+    c.download(URL, False, "", "")
+    assert env.runners[0].jobs[0].spec.preset is Preset.BEST
+
+
+def test_fetch_with_saved_quality_above_1080_switches_video_to_best(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, quality=1440))
+    c = env.started()
+    assert env.view.preset is None  # nothing above 1080 offered yet
+    fetched(c, env)
+    assert env.view.qualities == ([2160, 1440, 1080, 720], 1440)
+    assert env.view.preset == "best" and NOTE_NO_H264 in env.view.status
+    assert env.view.size_hint is not None
+
+
+def test_picking_video_with_quality_above_1080_lowers_quality(env):
+    c = env.started()
+    fetched(c, env)
+    c.set_preset("best")
+    c.set_quality(2160)
+    c.set_preset("video")
+    assert c.settings.preset == "video" and env.view.preset != "best"
+    assert env.view.qualities == ([2160, 1440, 1080, 720], 1080)
+    assert c.settings.quality == 1080 and env.view.size_hint is None

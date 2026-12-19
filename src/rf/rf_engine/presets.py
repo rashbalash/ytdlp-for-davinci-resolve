@@ -34,12 +34,28 @@ class JobSpec:
     best_codec: str
 
 
+VIDEO_MAX_HEIGHT = 1080  # no H.264 above this on YouTube
+
+
+def effective_preset(
+    preset: Preset, quality: int, has_video: bool = True
+) -> tuple[Preset, str | None]:
+    """The preset a download will really use, and the note explaining a switch (or None).
+
+    Shared by the engine (adjust_spec) and the window, so both always agree.
+    """
+    if not has_video and preset in (Preset.VIDEO, Preset.BEST):
+        return Preset.AUDIO, NOTE_NO_VIDEO
+    if preset is Preset.VIDEO and quality > VIDEO_MAX_HEIGHT:
+        return Preset.BEST, NOTE_NO_H264
+    return preset, None
+
+
 def adjust_spec(spec: JobSpec, info: VideoInfo) -> tuple[JobSpec, list[str]]:
-    if not info.has_video and spec.preset in (Preset.VIDEO, Preset.BEST):
-        return replace(spec, preset=Preset.AUDIO), [NOTE_NO_VIDEO]
-    if spec.preset is Preset.VIDEO and spec.quality > 1080:
-        return replace(spec, preset=Preset.BEST), [NOTE_NO_H264]
-    return spec, []
+    preset, note = effective_preset(spec.preset, spec.quality, info.has_video)
+    if note is None:
+        return spec, []
+    return replace(spec, preset=preset), [note]
 
 
 def format_selector(spec: JobSpec) -> str:

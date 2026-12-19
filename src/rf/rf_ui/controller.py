@@ -15,7 +15,7 @@ from pathlib import Path
 from rf_engine import tools
 from rf_engine.config import VERSION, default_best_codec
 from rf_engine.jobs import DownloadIndex, Job, JobState
-from rf_engine.presets import JobSpec, Preset
+from rf_engine.presets import VIDEO_MAX_HEIGHT, JobSpec, Preset, effective_preset
 from rf_engine.settings import Settings, load_settings, save_settings
 from rf_engine.timecode import parse_time, validate_range
 from rf_ui import bin_picker, diagnostics
@@ -29,6 +29,7 @@ from rf_ui.view_model import (
     PLAYLIST_NOTICE,
     PLAYLIST_ONLY_MESSAGE,
     ProgressSmoother,
+    default_quality,
     job_row,
     parse_urls,
     playlist_kind,
@@ -253,14 +254,34 @@ class WindowController:
             return Preset.VIDEO
 
     def set_preset(self, value: str) -> None:
-        self.settings.preset = Preset(value).value
+        preset = Preset(value)
+        self.settings.preset = preset.value
+        if preset is Preset.VIDEO and self.preview.quality > VIDEO_MAX_HEIGHT:
+            # Video means H.264 up to 1080p: lower the quality rather than bounce back to Best.
+            options = self.preview.quality_options()
+            quality = default_quality(options, VIDEO_MAX_HEIGHT)
+            self.preview.quality = self.settings.quality = quality
+            self.view.set_qualities(options, quality)
         self.save_settings()
-        self.view.set_preset_controls(self._preset() is Preset.AUDIO)
-        self.update_size_hint()
+        self.view.set_preset_controls(preset is Preset.AUDIO)
+        self.sync_preset()
 
     def set_quality(self, height: int) -> None:
         self.preview.quality = self.settings.quality = int(height)
         self.save_settings()
+        self.sync_preset()
+
+    def sync_preset(self) -> None:
+        """Show the preset a download will really use (Video above 1080p becomes Best) at
+        once, with the reason, then refresh the size estimate."""
+        preset, note = effective_preset(self._preset(), self.preview.quality)
+        if preset is not self._preset():
+            self.settings.preset = preset.value
+            self.save_settings()
+            self.view.set_preset(preset.value)
+            self.view.set_preset_controls(preset is Preset.AUDIO)
+            self._notice = note
+            self.render()
         self.update_size_hint()
 
     def set_audio_format(self, value: str) -> None:

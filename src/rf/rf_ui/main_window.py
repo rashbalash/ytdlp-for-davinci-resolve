@@ -69,6 +69,11 @@ class UIView:
         self._mute(apply)
         self.set_qualities(qualities, quality)
 
+    def set_preset(self, value: str) -> None:
+        presets = [v for _, v in PRESETS]
+        if value in presets:
+            self._mute(lambda: setattr(self.items["Preset"], "CurrentIndex", presets.index(value)))
+
     def set_ready(self, ready: bool) -> None:
         self._ready = ready
         for name in READY_WIDGETS:

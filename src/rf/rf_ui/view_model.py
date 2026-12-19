@@ -11,7 +11,7 @@ from rf_engine.convert import estimate_for_quality
 from rf_engine.filenames import sanitize
 from rf_engine.jobs import Job, JobState
 from rf_engine.media import VideoInfo
-from rf_engine.presets import Preset
+from rf_engine.presets import Preset, effective_preset
 
 TIME_RANGE_DISABLED_TOOLTIP = "Time range works with one link at a time."
 PLAYLIST_NOTICE = "Playlist link: only the linked video will be downloaded."
@@ -132,9 +132,13 @@ def job_row(job: Job, note: str | None, fraction: float) -> tuple[str, str]:
 
 
 def size_hint(preset: Preset, codec: str, info: VideoInfo | None, quality: int) -> str | None:
-    if preset is not Preset.BEST or not info or not info.duration:
+    """Estimated size when the download will be converted for Best quality, else None."""
+    if not info or not info.duration:
         return None
-    size = estimate_for_quality(codec, quality, info.duration)
+    if effective_preset(preset, quality, info.has_video)[0] is not Preset.BEST:
+        return None
+    height = min(quality, max(info.heights)) if info.heights else quality
+    size = estimate_for_quality(codec, height, info.duration)
     return f"About {size / 1e9:.1f} GB after conversion"
 
 

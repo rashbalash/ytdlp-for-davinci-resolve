@@ -91,6 +91,16 @@ def test_size_hint_best_only():
     assert size_hint(Preset.VIDEO, "prores", info(duration=600), 1080) is None
 
 
+def test_size_hint_video_above_1080_is_estimated_as_best():
+    best = size_hint(Preset.BEST, "prores", info(duration=600, heights=(2160,)), 2160)
+    assert best is not None
+    assert size_hint(Preset.VIDEO, "prores", info(duration=600, heights=(2160,)), 2160) == best
+
+
+def test_size_hint_none_for_audio_only_source():
+    assert size_hint(Preset.BEST, "prores", info(duration=600, has_video=False), 1080) is None
+
+
 def test_size_hint_needs_info_and_duration():
     assert size_hint(Preset.BEST, "prores", None, 1080) is None
     assert size_hint(Preset.BEST, "prores", info(duration=None), 1080) is None

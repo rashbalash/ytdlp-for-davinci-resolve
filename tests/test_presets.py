@@ -5,9 +5,12 @@ import pytest
 from rf_engine.config import ToolPaths
 from rf_engine.media import VideoInfo
 from rf_engine.presets import (
+    NOTE_NO_H264,
+    NOTE_NO_VIDEO,
     JobSpec,
     Preset,
     adjust_spec,
+    effective_preset,
     format_selector,
     ytdlp_download_args,
     ytdlp_info_args,
@@ -44,6 +47,26 @@ def test_video_above_1080_switches_to_best(info):
     s, notes = adjust_spec(spec(Preset.VIDEO, 2160), info)
     assert s.preset is Preset.BEST
     assert notes == ["YouTube has no H.264 above 1080p — switched to Best quality."]
+
+
+@pytest.mark.parametrize(
+    ("preset", "quality", "has_video", "expected"),
+    [
+        (Preset.VIDEO, 1080, True, (Preset.VIDEO, None)),
+        (Preset.VIDEO, 1440, True, (Preset.BEST, NOTE_NO_H264)),
+        (Preset.VIDEO, 2160, True, (Preset.BEST, NOTE_NO_H264)),
+        (Preset.BEST, 2160, True, (Preset.BEST, None)),
+        (Preset.AUDIO, 2160, True, (Preset.AUDIO, None)),
+        (Preset.VIDEO, 720, False, (Preset.AUDIO, NOTE_NO_VIDEO)),
+        (Preset.BEST, 2160, False, (Preset.AUDIO, NOTE_NO_VIDEO)),
+    ],
+)
+def test_effective_preset(preset, quality, has_video, expected):
+    assert effective_preset(preset, quality, has_video) == expected
+
+
+def test_effective_preset_defaults_to_has_video():
+    assert effective_preset(Preset.VIDEO, 1440) == (Preset.BEST, NOTE_NO_H264)
 
 
 def test_video_1080_unchanged(info):

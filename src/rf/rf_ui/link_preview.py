@@ -29,7 +29,7 @@ CANCELLED = "Cancelled"
 class LinkPreview:
     def __init__(self, host) -> None:
         """host provides: view, bg, services, tool_paths, settings, ensure_runner(),
-        update_size_hint()."""
+        sync_preset()."""
         self.host = host
         self.links: list[str] = []
         self.infos: dict[str, VideoInfo] = {}
@@ -84,10 +84,13 @@ class LinkPreview:
         self._next()
         return message
 
+    def quality_options(self) -> list[int]:
+        """Heights the fetched links offer (the defaults before any fetch)."""
+        return quality_options([self.infos[u] for u in self.links if u in self.infos])
+
     def _show(self) -> None:
         host = self.host
-        infos = [self.infos[u] for u in self.links if u in self.infos]
-        options = quality_options(infos)
+        options = self.quality_options()
         self.quality = default_quality(options, host.settings.quality)
         host.view.set_qualities(options, self.quality)
         info = self.single_info()
@@ -99,7 +102,7 @@ class LinkPreview:
                 url, ffmpeg = info.thumbnail, host.tool_paths.ffmpeg
                 host.bg.run(lambda: host.services.fetch_thumbnail(url, self._thumb_dir, ffmpeg),
                             lambda path: self._on_thumbnail(info, path))
-        host.update_size_hint()
+        host.sync_preset()
 
     def _on_thumbnail(self, info: VideoInfo, path: Path | None) -> None:
         if self.single_info() is info:  # ignore results for an older fetch
