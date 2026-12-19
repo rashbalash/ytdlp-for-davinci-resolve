@@ -309,7 +309,7 @@ class WindowController:
             options = self.preview.quality_options()
             quality = default_quality(options, VIDEO_MAX_HEIGHT)
             self.preview.quality = self.settings.quality = quality
-            self.view.set_qualities(options, quality)
+            self.view.set_qualities(options, quality, self.preview.quality_labels(options))
             self._notice = NOTE_QUALITY_LOWERED  # replaces the stale "switched to Best" note
             self.render()
         self.save_settings()

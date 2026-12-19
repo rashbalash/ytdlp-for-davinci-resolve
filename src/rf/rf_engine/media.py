@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 
 STANDARD_RATES = (23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0)
 _CFR_TOLERANCE = 0.01
 _MAX_SANE_FPS = 240
+_TIER_NOTE = re.compile(r"^(\d{3,4})p")  # YouTube's format_note: 1080p, 1080p60, 2160p HDR
 
 
 class LiveNotSupported(Exception):
@@ -29,6 +31,9 @@ class VideoInfo:
     thumbnail: str | None
     heights: list[int]
     has_video: bool
+    # Per height: the widest frame offered, and the site's own name for it (YouTube: "1080p").
+    widths: dict[int, int] = field(default_factory=dict)
+    tiers: dict[int, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -54,9 +59,19 @@ def parse_video_info(data: dict) -> VideoInfo:
     # Single-format extractors have no formats[]; treat the top-level data as one format.
     formats = data.get("formats") or [data]
     video_formats = [f for f in formats if f.get("vcodec") != "none"]
-    heights = {
-        int(f["height"]) for f in video_formats if isinstance(f.get("height"), (int, float))
-    }
+    heights: set[int] = set()
+    widths: dict[int, int] = {}
+    tiers: dict[int, int] = {}
+    for f in video_formats:
+        if not isinstance(f.get("height"), (int, float)):
+            continue
+        height = int(f["height"])
+        heights.add(height)
+        if isinstance(f.get("width"), (int, float)):
+            widths[height] = max(widths.get(height, 0), int(f["width"]))
+        note = _TIER_NOTE.match(str(f.get("format_note") or ""))
+        if note:
+            tiers.setdefault(height, int(note.group(1)))
     duration = data.get("duration")
     return VideoInfo(
         id=str(data["id"]),
@@ -69,6 +84,8 @@ def parse_video_info(data: dict) -> VideoInfo:
         thumbnail=data.get("thumbnail"),
         heights=sorted(heights, reverse=True),
         has_video=bool(video_formats),
+        widths=widths,
+        tiers=tiers,
     )
 
 

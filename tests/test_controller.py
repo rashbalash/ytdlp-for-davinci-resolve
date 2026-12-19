@@ -95,8 +95,9 @@ class FakeView:
     def set_queue(self, rows):
         self.queue = rows
 
-    def set_qualities(self, options, selected):
+    def set_qualities(self, options, selected, labels=None):
         self.qualities = (options, selected)
+        self.quality_labels = labels
 
     def set_time_range(self, enabled, tooltip, in_text, out_text):
         self.time_range = (enabled, tooltip, in_text, out_text)
@@ -569,7 +570,7 @@ def test_fetch_single_link_fills_preview_qualities_thumbnail_and_range(env):
     c.on_timer()
     assert env.view.thumbnail is None  # placeholder until the worker's result is drained
     c.on_timer()
-    assert env.view.preview == ("Clip", "Chan · 2:00 · up to 2160p")
+    assert env.view.preview == ("Clip", "Chan · 2:00 · up to 4K")
     assert env.view.qualities == ([2160, 1080, 720], 1080)
     assert env.view.time_range == (True, "", "00:00:00", "00:02:00")
     assert env.thumbs == ["https://i.ytimg.com/t.jpg"]

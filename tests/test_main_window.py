@@ -147,6 +147,25 @@ def test_tick_yields_to_workers_only_while_work_is_in_flight(app, monkeypatch):
     run_window(app, script)
 
 
+def test_showing_or_hiding_widgets_relayouts_the_window():
+    from tests.fake_uimanager import FakeUI
+    ui = FakeUI()
+    items = {name: ui.Label({"ID": name, "Hidden": True})
+             for name in ("SizeHint", "InLabel", "In", "OutLabel", "Out", "Retry",
+                          "UpdateLink", "Queue")}
+    items["Queue"] = ui.Tree({"ID": "Queue", "Hidden": True})
+    calls = []
+    view = main_window.UIView(ui, None, items, lambda: calls.append(1))
+    view.set_size_hint("About 1 GB")
+    assert items["SizeHint"].Hidden is False and len(calls) == 1
+    view.set_size_hint("About 2 GB")  # already shown: no re-layout
+    assert len(calls) == 1
+    view.show_range_fields(True)
+    assert items["In"].Hidden is False and len(calls) == 2
+    view.set_size_hint(None)
+    assert items["SizeHint"].Hidden is True and len(calls) == 3
+
+
 def test_window_opens_ready_with_native_defaults_and_closes_cleanly(app):
     def script(disp, win, items, fusion):
         tick(disp)

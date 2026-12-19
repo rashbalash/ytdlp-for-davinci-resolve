@@ -18,6 +18,7 @@ from rf_ui.view_model import (
     TIME_RANGE_DISABLED_TOOLTIP,
     default_quality,
     info_line,
+    quality_labels,
     quality_options,
     time_range_enabled,
 )
@@ -86,13 +87,19 @@ class LinkPreview:
 
     def quality_options(self) -> list[int]:
         """Heights the fetched links offer (the defaults before any fetch)."""
-        return quality_options([self.infos[u] for u in self.links if u in self.infos])
+        return quality_options(self._infos())
+
+    def quality_labels(self, options: list[int]) -> list[str]:
+        return quality_labels(options, self._infos())
+
+    def _infos(self) -> list[VideoInfo]:
+        return [self.infos[u] for u in self.links if u in self.infos]
 
     def _show(self) -> None:
         host = self.host
         options = self.quality_options()
         self.quality = default_quality(options, host.settings.quality)
-        host.view.set_qualities(options, self.quality)
+        host.view.set_qualities(options, self.quality, self.quality_labels(options))
         info = self.single_info()
         if info is not None:
             host.view.set_preview(info.title, info_line(info))

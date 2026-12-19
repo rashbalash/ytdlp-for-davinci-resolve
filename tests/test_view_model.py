@@ -9,6 +9,8 @@ from rf_ui.view_model import (
     default_quality,
     info_line,
     parse_urls,
+    quality_label,
+    quality_labels,
     quality_options,
     size_hint,
     status_line,
@@ -18,9 +20,9 @@ from rf_ui.view_model import (
 S = JobState
 
 
-def info(uploader=None, duration=None, heights=(), has_video=True):
+def info(uploader=None, duration=None, heights=(), has_video=True, widths=None, tiers=None):
     return VideoInfo("id", "youtube", "T", uploader, None, duration, "https://x", None,
-                     list(heights), has_video)
+                     list(heights), has_video, widths or {}, tiers or {})
 
 
 def job(state=S.QUEUED, fraction=0.0, message=""):
@@ -108,7 +110,7 @@ def test_size_hint_needs_info_and_duration():
 
 def test_info_line():
     line = info_line(info(uploader="Chan", duration=754, heights=[2160]))
-    assert line == "Chan · 12:34 · up to 2160p"
+    assert line == "Chan · 12:34 · up to 4K"
 
 
 def test_info_line_hours_and_omissions():
@@ -215,3 +217,31 @@ def test_validate_pattern():
         assert validate_pattern(good) is None, good
     for bad in ("", "  ", "{foo}", "{title", "id}", "{{title}}", "{Title}", "///", "..."):
         assert validate_pattern(bad) == PATTERN_ERROR, bad
+
+
+def test_quality_labels_use_the_sites_name_and_the_real_frame_size():
+    wide = info(heights=[1920, 960, 214],
+                widths={1920: 3840, 960: 1920, 214: 426},
+                tiers={1920: 2160, 960: 1080, 214: 240})
+    assert quality_labels([1920, 960, 214], [wide]) == [
+        "4K · 3840×1920", "1080p · 1920×960", "240p · 426×214"]
+
+
+def test_quality_label_without_site_names_infers_the_tier():
+    landscape = info(heights=[1080, 960], widths={1080: 1920, 960: 1920})
+    assert quality_label(1080, [landscape]) == "1080p · 1920×1080"
+    assert quality_label(960, [landscape]) == "1080p · 1920×960"  # 2:1, named by width
+    vertical = info(heights=[1920], widths={1920: 1080})
+    assert quality_label(1920, [vertical]) == "1080p · 1080×1920"  # named by the short side
+    odd = info(heights=[700], widths={700: 1000})
+    assert quality_label(700, [odd]) == "700p · 1000×700"
+
+
+def test_quality_label_before_any_fetch_is_plain():
+    assert quality_labels([1080, 720], []) == ["1080p", "720p"]
+    assert quality_label(4320, [info(heights=[4320], tiers={4320: 4320})]) == "8K"
+
+
+def test_info_line_names_wide_videos_by_tier():
+    wide = info(heights=[1920], widths={1920: 3840}, tiers={1920: 2160})
+    assert info_line(wide) == "up to 4K"

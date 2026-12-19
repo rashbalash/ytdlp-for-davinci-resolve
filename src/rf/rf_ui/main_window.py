@@ -54,10 +54,11 @@ def _start_watchdog(state: dict, ctl) -> None:
 class UIView:
     """Implements the controller's view interface on UIManager widgets."""
 
-    def __init__(self, ui, fusion, items) -> None:
+    def __init__(self, ui, fusion, items, relayout=lambda: None) -> None:
         self.ui = ui
         self.fusion = fusion
         self.items = items
+        self._relayout = relayout
         self.muted = False
         self._audio = False
         self._ready = False
@@ -73,6 +74,18 @@ class UIView:
         header.Text[0] = "Link"
         header.Text[1] = "Status"
         queue.SetHeaderItem(header)
+
+    def _set_hidden(self, changes: dict[str, bool]) -> None:
+        """Show or hide widgets, then re-lay out the window: Resolve doesn't on its own, and
+        a widget shown later is otherwise drawn over the top of the window."""
+        changed = False
+        for name, hidden in changes.items():
+            widget = self.items[name]
+            if bool(widget.Hidden) != hidden:
+                widget.Hidden = hidden
+                changed = True
+        if changed:
+            self._relayout()
 
     def _mute(self, fn) -> None:
         self.muted = True
@@ -132,7 +145,7 @@ class UIView:
     def set_retry_visible(self, visible: bool) -> None:
         if visible != self._retry_visible:  # called every tick: only touch it on a change
             self._retry_visible = visible
-            self.items["Retry"].Hidden = not visible
+            self._set_hidden({"Retry": not visible})
 
     def set_preview(self, title: str, line: str) -> None:
         self.items["Title"].Text = title
@@ -155,15 +168,16 @@ class UIView:
         for item, (title, status) in zip(self._queue_items, rows, strict=True):
             item.Text[0] = title
             item.Text[1] = status
-        tree.Hidden = len(rows) < 2
+        self._set_hidden({"Queue": len(rows) < 2})
         self._queue = list(rows)
 
-    def set_qualities(self, options: list[int], selected: int) -> None:
+    def set_qualities(self, options: list[int], selected: int,
+                      labels: list[str] | None = None) -> None:
         def apply() -> None:
             combo = self.items["Quality"]
             combo.Clear()
-            for height in options:
-                combo.AddItem(f"{height}p")
+            for label in labels or [f"{height}p" for height in options]:
+                combo.AddItem(label)
             combo.CurrentIndex = options.index(selected) if selected in options else 0
         self.quality_options = list(options)
         self._mute(apply)
@@ -182,12 +196,11 @@ class UIView:
             self.items["Out"].Text = out_text
 
     def show_range_fields(self, shown: bool) -> None:
-        for name in ("InLabel", "In", "OutLabel", "Out"):
-            self.items[name].Hidden = not shown
+        self._set_hidden(dict.fromkeys(("InLabel", "In", "OutLabel", "Out"), not shown))
 
     def set_size_hint(self, text) -> None:
         self.items["SizeHint"].Text = text or ""
-        self.items["SizeHint"].Hidden = not text
+        self._set_hidden({"SizeHint": not text})
 
     def set_bins(self, root, selected) -> None:
         def build() -> None:
@@ -215,7 +228,7 @@ class UIView:
     def show_update_link(self, url: str) -> None:
         link = self.items["UpdateLink"]
         link.Text = f'<a href="{html.escape(url, quote=True)}">Update available</a>'
-        link.Hidden = False
+        self._set_hidden({"UpdateLink": False})
 
     def copy_to_clipboard(self, text: str) -> bool:
         try:
@@ -284,7 +297,7 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
         items["Preset"].AddItem(label)
     for label, _ in AUDIO_FORMATS:
         items["Audio"].AddItem(label)
-    view = UIView(ui, fusion, items)
+    view = UIView(ui, fusion, items, win.RecalcLayout)
     ctl = WindowController(view, resolve, paths)
     dialogs = Dialogs(ui, disp)
     state = {"closed": False, "active": False, "last_tick": 0.0, "ticks": 0}

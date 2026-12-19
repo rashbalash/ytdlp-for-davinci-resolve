@@ -143,3 +143,17 @@ def test_channel_and_playlist_results_rejected(extra):
 
 def test_plain_video_type_accepted():
     assert parse_video_info({**BASE, "_type": "video"}).id == "x1"
+
+
+def test_widths_and_site_tier_names_recorded_per_height():
+    data = {"id": "x", "title": "Wide", "webpage_url": "https://x", "formats": [
+        {"vcodec": "avc1", "width": 3840, "height": 1920, "format_note": "2160p"},
+        {"vcodec": "vp9", "width": 1920, "height": 960, "format_note": "1080p60 HDR"},
+        {"vcodec": "avc1", "width": 1900, "height": 960, "format_note": "1080p"},
+        {"vcodec": "avc1", "width": 640, "height": 320},
+        {"vcodec": "none", "acodec": "mp4a", "format_note": "medium"},
+    ]}
+    info = parse_video_info(data)
+    assert info.heights == [1920, 960, 320]
+    assert info.widths == {1920: 3840, 960: 1920, 320: 640}
+    assert info.tiers == {1920: 2160, 960: 1080}
