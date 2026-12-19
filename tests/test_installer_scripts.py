@@ -87,7 +87,7 @@ def test_iss_entry_source_exists():
     iss = ROOT / "installer" / "windows"
     text = (iss / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
     rel = re.search(r'#define EntrySource "(.*)"', text).group(1)
-    assert (iss / rel).is_file()
+    assert (iss / Path(*rel.split("\\"))).is_file()
 
 
 def test_entry_script_constants_match_config():
@@ -109,3 +109,12 @@ def test_find_iscc_falls_back_to_program_files(tmp_path, monkeypatch):
     exe.write_bytes(b"")
     assert build.find_iscc({"ProgramFiles": str(tmp_path)}) == str(exe)
     assert build.find_iscc({"ProgramFiles(x86)": str(tmp_path / "none")}) is None
+
+
+def test_find_iscc_x86_program_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(build.shutil, "which", lambda _name: None)
+    exe = tmp_path / "Inno Setup 6" / "ISCC.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    env = {"ProgramFiles(x86)": str(tmp_path), "ProgramFiles": str(tmp_path / "none")}
+    assert build.find_iscc(env) == str(exe)
