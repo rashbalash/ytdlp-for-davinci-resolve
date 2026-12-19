@@ -56,13 +56,22 @@ class ToolsFlow:
 
     def check(self) -> None:
         h = self.host
-        h.bg.run(lambda: h.services.check_tools(h.tool_paths), self._on_checked,
-                 lambda exc: self._fail(str(exc)))
+        h.bg.run(lambda: (h.services.check_tools(h.tool_paths), self._outdated()),
+                 self._on_checked, lambda exc: self._fail(str(exc)))
 
-    def _on_checked(self, state: dict[str, bool]) -> None:
-        missing = [name for name, ok in state.items() if not ok]
-        if missing:
-            self.install(missing)
+    def _outdated(self) -> list[str]:
+        """Installed tools older (or newer) than this version's manifest pins (worker thread)."""
+        h = self.host
+        try:
+            return h.services.needs_update(h.paths.tools_dir, h.services.manifest())
+        except config.UnsupportedPlatform:
+            return []
+
+    def _on_checked(self, result: tuple[dict[str, bool], list[str]]) -> None:
+        state, outdated = result
+        names = [name for name, ok in state.items() if not ok or name in outdated]
+        if names:
+            self.install(names)
         else:
             self._done()
 

@@ -202,6 +202,7 @@ class Env:
         if settings is not None:
             save_settings(settings, self.paths.settings)
         self.tool_state = dict(tool_state or dict.fromkeys(TOOLS, True))
+        self.outdated: list[str] = []
         self.installed: list[str] = []
         self.install_error: Exception | None = None
         self.cleanups: list[Path] = []
@@ -226,6 +227,7 @@ class Env:
         self.view = FakeView(self.log)
         self.services = Services(
             check_tools=lambda paths: dict(self.tool_state),
+            needs_update=lambda tools_dir, manifest: list(self.outdated),
             manifest=lambda: [ToolSpec(n, "1", f"https://x/{n}", "0" * 64, None, "none", n, n)
                               for n in TOOLS],
             install_tool=self._install,
@@ -326,6 +328,22 @@ def test_missing_tools_run_set_up_then_ready(tmp_path):
     assert env.cleanups == [env.paths.tools_dir]
     assert any(s.startswith("Setting up") and "ffmpeg (1 of 2)" in s for s in env.view.statuses)
     assert env.view.ready is True and env.view.status == "Ready"
+
+
+def test_outdated_tools_are_reinstalled_at_start(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False))
+    env.outdated = ["ffmpeg", "ffprobe"]
+    c = env.started()
+    assert env.installed == ["ffmpeg", "ffprobe"]
+    assert env.view.ready is True and c.tools_ready
+
+
+def test_failed_reinstall_of_working_outdated_tools_still_gets_ready(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False))
+    env.outdated = ["deno"]
+    env.install_error = ToolInstallError("offline")
+    c = env.started()
+    assert env.view.ready is True and c.tools_ready  # the old deno still runs
 
 
 def test_set_up_failure_is_reported_and_cleans_up(tmp_path):

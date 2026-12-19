@@ -5,6 +5,7 @@ import io
 import os
 import sys
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from urllib.error import URLError
 
@@ -19,7 +20,9 @@ from rf_engine.tools import (
     cleanup_tmp,
     install_tool,
     load_manifest,
+    needs_update,
     parse_sha256sums,
+    recorded_versions,
     tool_paths,
     update_ytdlp_args,
     verify_sha256,
@@ -606,3 +609,57 @@ def test_manifest_mac_deno_hashes_are_pinned():
     for key in ("mac-arm64", "mac-x64"):
         (deno,) = [t for t in load_manifest(key) if t.name == "deno"]
         assert deno.sha256 and len(deno.sha256) == 64 and deno.sha256_url is None
+
+
+# --- installed versions ---------------------------------------------------------------
+
+
+def test_successful_install_records_the_manifest_version(tmp_path):
+    install_tool(spec(version="2.9.9", sha256=sha(b"p")), tmp_path, lambda f: None,
+                 fetch=fake(b"p"))
+    install_tool(spec(name="ffmpeg", filename="ffmpeg", version="9.1", sha256=sha(b"p")),
+                 tmp_path, lambda f: None, fetch=fake(b"p"))
+    assert recorded_versions(tmp_path) == {"deno": "2.9.9", "ffmpeg": "9.1"}
+    install_tool(spec(version="3.0.0", sha256=sha(b"p")), tmp_path, lambda f: None,
+                 fetch=fake(b"p"))
+    assert recorded_versions(tmp_path) == {"deno": "3.0.0", "ffmpeg": "9.1"}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deno", "ffmpeg", "versions.json"]
+
+
+def test_failed_install_records_nothing(tmp_path):
+    with pytest.raises(ToolInstallError):
+        install_tool(spec(sha256="0" * 64), tmp_path, lambda f: None, fetch=fake(b"p"))
+    assert recorded_versions(tmp_path) == {}
+
+
+def test_ytdlp_records_the_manifest_version_not_the_tag(tmp_path):
+    payload = b"binary"
+    api = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+    f = fake({
+        api: b'{"tag_name": "2026.12.01", "html_url": "https://x"}',
+        f"{YT}/download/2026.12.01/yt-dlp_macos": payload,
+        f"{YT}/download/2026.12.01/SHA2-256SUMS": f"{sha(payload)}  yt-dlp_macos\n".encode(),
+    })
+    install_tool(replace(_ytdlp_spec(), version="latest"), tmp_path, lambda p: None,
+                 fetch=lambda req, timeout=None: f(req, timeout=30))
+    assert recorded_versions(tmp_path) == {"yt-dlp": "latest"}
+
+
+@pytest.mark.parametrize("content", ["{bad", "[1]", '{"deno": 5}'])
+def test_recorded_versions_tolerates_a_bad_file(tmp_path, content):
+    (tmp_path / "versions.json").write_text(content, encoding="utf-8")
+    assert recorded_versions(tmp_path) == {}
+
+
+def test_needs_update_compares_pinned_versions_and_skips_latest(tmp_path):
+    manifest = [
+        spec(name="yt-dlp", version="latest"),
+        spec(name="ffmpeg", version="9.1"),
+        spec(name="ffprobe", version="9.1"),
+        spec(name="deno", version="2.9.9"),
+    ]
+    assert needs_update(tmp_path, manifest) == ["ffmpeg", "ffprobe", "deno"]  # no record
+    (tmp_path / "versions.json").write_text(
+        '{"yt-dlp": "2020.01.01", "ffmpeg": "9.1", "ffprobe": "8.0", "deno": "2.9.9"}',
+        encoding="utf-8")
+    assert needs_update(tmp_path, manifest) == ["ffprobe"]

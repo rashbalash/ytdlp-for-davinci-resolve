@@ -41,6 +41,7 @@ def _now() -> datetime:
 @dataclass
 class Services:
     check_tools: Callable[[ToolPaths], dict[str, bool]] = tools.check_tools
+    needs_update: Callable[[Path, list[tools.ToolSpec]], list[str]] = tools.needs_update
     manifest: Callable[[], list[tools.ToolSpec]] = _manifest
     install_tool: Callable[..., None] = tools.install_tool
     cleanup_tmp: Callable[[Path], None] = tools.cleanup_tmp

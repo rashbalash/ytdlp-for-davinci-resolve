@@ -29,6 +29,8 @@ from rf_engine.updates import latest_release
 
 MANIFEST_PATH = Path(__file__).with_name("tools_manifest.json")
 TMP_DIRNAME = ".tmp"
+VERSIONS_FILE = "versions.json"  # {tool name: manifest version} of what is installed
+LATEST = "latest"  # manifest version of a tool that updates itself (yt-dlp)
 CHUNK = 64 * 1024
 READ_TIMEOUT = 30
 VERSION_TIMEOUT = 15
@@ -285,6 +287,7 @@ def install_tool(
         raise ToolInstallError(f"Unsafe file name: {spec.filename!r}")
     tmp_dir = tools_dir / TMP_DIRNAME
     tmp_dir.mkdir(parents=True, exist_ok=True)
+    manifest_version = spec.version
     spec = _pin_latest(spec, fetch)
     dest = tools_dir / spec.filename
     staged: list[Path] = []
@@ -328,6 +331,7 @@ def install_tool(
         except OSError as exc:
             raise ToolInstallError(f"Could not install {spec.name} (is it in use?): {exc}") from exc
         staged.remove(out_path)
+        _record_version(tools_dir, spec.name, manifest_version)
         if spec.archive == "none":
             _DOWNLOADS.pop(key, None)
             _safe_unlink(download)
@@ -344,6 +348,38 @@ def _ensure_runs_on_mac(spec: ToolSpec, dest: Path, run: Callable[[list[str]], i
     run(["codesign", "--force", "-s", "-", str(dest)])
     if run(args) != 0:
         raise ToolInstallError(f"{spec.name} does not run on this Mac.")
+
+
+def recorded_versions(tools_dir: Path) -> dict[str, str]:
+    """Manifest versions of the installed tools; {} if the record is missing or unreadable."""
+    try:
+        data = json.loads((tools_dir / VERSIONS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _record_version(tools_dir: Path, name: str, version: str) -> None:
+    versions = recorded_versions(tools_dir)
+    versions[name] = version
+    path = tools_dir / VERSIONS_FILE
+    tmp = path.with_name(f"{VERSIONS_FILE}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(versions, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:  # the tool itself is installed; it is just reinstalled next time
+        _safe_unlink(tmp)
+
+
+def needs_update(tools_dir: Path, manifest: list[ToolSpec]) -> list[str]:
+    """Names of tools whose installed version is not the manifest's pinned one (or unknown).
+
+    Tools pinned to "latest" are skipped: yt-dlp updates itself.
+    """
+    installed = recorded_versions(tools_dir)
+    return [s.name for s in manifest if s.version != LATEST and installed.get(s.name) != s.version]
 
 
 def cleanup_tmp(tools_dir: Path) -> None:

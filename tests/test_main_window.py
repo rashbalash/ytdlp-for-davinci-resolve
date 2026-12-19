@@ -71,6 +71,7 @@ def app(tmp_path, monkeypatch):
 
     services = Services(
         check_tools=lambda p: dict.fromkeys(("yt-dlp", "ffmpeg", "ffprobe", "deno"), True),
+        needs_update=lambda tools_dir, manifest: [],
         update_ytdlp=lambda p, c: (0, "up to date"),
         latest_release=lambda repo: None,
         make_runner=make_runner,
