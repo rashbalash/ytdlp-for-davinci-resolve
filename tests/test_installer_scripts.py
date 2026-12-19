@@ -118,3 +118,99 @@ def test_find_iscc_x86_program_files(tmp_path, monkeypatch):
     exe.write_bytes(b"")
     env = {"ProgramFiles(x86)": str(tmp_path), "ProgramFiles": str(tmp_path / "none")}
     assert build.find_iscc(env) == str(exe)
+
+
+mac = _load("mac_pkg_info")
+manual_zip = _load("build_manual_zip")
+
+INFO = {
+    "app_name": "Foo Bar",
+    "app_id": "FooBar",
+    "version": "1.2.3",
+    "github_repo": "Some_User/foo",
+    "author": "Me",
+}
+
+
+def test_owner_slug():
+    assert mac.owner_slug("Some_User/foo") == "Some-User"
+    assert mac.owner_slug("<github-user>/resolve-fetch") == "placeholder"
+    assert mac.owner_slug("/x") == "placeholder"
+    assert mac.owner_slug("octo-cat/x") == "octo-cat"
+
+
+def test_pkg_identifiers_and_names():
+    assert mac.pkg_identifiers(INFO) == {
+        "script": "io.github.Some-User.foobar.script",
+        "app": "io.github.Some-User.foobar.app",
+    }
+    assert mac.pkg_file_name(INFO) == "FooBar-1.2.3.pkg"
+    assert mac.entry_dest_name(INFO) == "Foo Bar.py"
+
+
+def test_install_locations():
+    loc = mac.install_locations(INFO)
+    assert loc["app"] == "/Library/Application Support/FooBar/app"
+    assert loc["script"].endswith("/DaVinci Resolve/Fusion/Scripts/Utility")
+    assert loc["script"].startswith("/Library/Application Support/Blackmagic Design/")
+
+
+def test_entry_dest_name_matches_dev_install_and_uninstall():
+    real = product_info.product_info()
+    assert mac.entry_dest_name(real) == uninstall.ENTRY_SCRIPT
+
+
+def test_distribution_rendering():
+    template = (ROOT / "installer" / "macos" / "distribution.xml").read_text(encoding="utf-8")
+    assert '<domains enable_localSystem="false" enable_currentUserHome="true"' in template
+    assert 'enable_anywhere="false"' in template
+    info = {**INFO, "app_name": 'Foo & "Bar"'}
+    text = mac.render_distribution(info, template)
+    assert "<title>Foo &amp; \"Bar\"</title>" in text
+    for ident in mac.pkg_identifiers(info).values():
+        assert f'<pkg-ref id="{ident}" version="1.2.3">' in text
+    assert "@" not in text
+    assert ">script.pkg</pkg-ref>" in text
+    assert ">app.pkg</pkg-ref>" in text
+    import xml.etree.ElementTree as ET
+
+    assert ET.fromstring(text.split("?>", 1)[1]).find("title").text == 'Foo & "Bar"'
+
+
+def test_mac_pkg_info_cli():
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "mac_pkg_info.py"), *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    assert run("--field", "pkg_name") == f"{config.APP_ID}-{config.VERSION}.pkg"
+    assert json.loads(run())["entry_dest_name"] == f"{config.APP_NAME}.py"
+
+
+def test_build_pkg_script_has_no_hardcoded_product():
+    text = (ROOT / "installer" / "macos" / "build_pkg.sh").read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+    assert "trap" in text
+    assert config.APP_ID not in text.replace("Resolve Fetch.py", "")
+
+
+def test_manual_zip_contents(tmp_path):
+    info = product_info.product_info()
+    target = manual_zip.build_zip(info, ROOT, tmp_path)
+    assert target.name == f"{config.APP_ID}-manual-{config.VERSION}.zip"
+    import zipfile
+
+    with zipfile.ZipFile(target) as zf:
+        names = zf.namelist()
+        assert f"{config.APP_NAME}.py" in names
+        for lic in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "INSTALL.txt"):
+            assert lic in names
+        assert "rf/rf_engine/config.py" in names
+        assert not [n for n in names if "__pycache__" in n or n.endswith(".pyc")]
+        install = zf.read("INSTALL.txt").decode("utf-8")
+    assert "%APPDATA%" in install and "%LOCALAPPDATA%" in install
+    assert f"~/Library/Application Support/{config.APP_ID}/app/" in install
+    assert "Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/" in install

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template: scripts/mac_pkg_info.py (distribution option) fills the placeholders between at-signs. -->
+<installer-gui-script minSpecVersion="2">
+    <title>@TITLE@</title>
+    <!-- Per-user install into the home folder: no admin password. -->
+    <domains enable_localSystem="false" enable_currentUserHome="true" enable_anywhere="false"/>
+    <options customize="never" require-scenarios="false"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="script"/>
+            <line choice="app"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="script" visible="false">
+        <pkg-ref id=@SCRIPT_ID_ATTR@/>
+    </choice>
+    <choice id="app" visible="false">
+        <pkg-ref id=@APP_ID_ATTR@/>
+    </choice>
+    <pkg-ref id=@SCRIPT_ID_ATTR@ version=@VERSION_ATTR@>@SCRIPT_PKG@</pkg-ref>
+    <pkg-ref id=@APP_ID_ATTR@ version=@VERSION_ATTR@>@APP_PKG@</pkg-ref>
+</installer-gui-script>

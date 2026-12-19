@@ -141,3 +141,30 @@ Build in release CI or on a machine with Inno Setup 6.3+: `python scripts/build_
       `app` folder are gone; `bin`, `settings.json`, `logs` remain.
 - [ ] Reinstall, uninstall answering Yes: the whole `%LOCALAPPDATA%\<AppId>` folder is gone;
       downloaded media is untouched.
+
+### Task 14: macOS package, CI and release (plan Steps 1-4, deferred: needs a Mac, a GitHub remote, secrets)
+
+Owner setup (once): in GitHub › Settings › Secrets and variables › Actions add
+`MACOS_INSTALLER_CERT_P12_BASE64` (Developer ID Installer cert + key exported as .p12, base64),
+`MACOS_INSTALLER_CERT_PASSWORD`, `APPLE_API_KEY_P8_BASE64` (App Store Connect API key, base64),
+`APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_TEAM_ID`. Replace the `GITHUB_REPO` and `AUTHOR`
+placeholders in `config.py` first (the pkg identifiers use the GitHub owner).
+
+- [ ] On a Mac, unsigned: `bash installer/macos/build_pkg.sh` → `dist/<AppId>-<version>.pkg`;
+      `pkgutil --payload-files` on each component (`pkgutil --expand dist/*.pkg /tmp/x`) lists the
+      entry script and the rf files; `xmllint --noout` accepts the distribution.
+- [ ] **Home-domain paths:** install that unsigned pkg and confirm files land in
+      `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/<product name>.py`
+      and `~/Library/Application Support/<AppId>/app/` (not in `/Library/...` and not an error
+      when the `Blackmagic Design` folders do not exist yet). If not, adjust
+      `SCRIPTS_UTILITY_LOCATION` / `install_locations` in `scripts/mac_pkg_info.py` (try the path
+      without the leading slash) and update its test.
+- [ ] Push the branch: both CI matrix jobs (windows-latest, macos-latest) are green.
+- [ ] Push a test tag `v0.1.0-rc1`: the release (pre-release) has the `.exe`, the notarised `.pkg`
+      and the manual zip; the macOS job's `spctl` step passes.
+- [ ] `spctl -a -vv -t install <AppId>-0.1.0-rc1.pkg` → `accepted, source=Notarized Developer ID`;
+      `xcrun stapler validate` succeeds on the pkg.
+- [ ] Clean Mac (Apple Silicon; Intel if available): double-click installs with no Gatekeeper prompt
+      and no admin password; menu item appears after restarting Resolve; run the install, set-up,
+      Best quality (ProRes) and uninstall checks above; downloaded tools run without prompts.
+- [ ] Manual zip: `INSTALL.txt` paths are correct on Windows and macOS (copy by hand and run).
