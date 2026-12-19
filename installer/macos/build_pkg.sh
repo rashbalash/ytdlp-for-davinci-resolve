@@ -27,7 +27,7 @@ app_pkg_file="$(info app_pkg_file)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/rf-pkg.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/root-script" "$work/root-app" "$work/components" "$root/dist"
+mkdir -p "$work/root-script" "$work/root-app" "$work/scripts-app" "$work/components" "$root/dist"
 
 # Stage: entry script (renamed to the product name) and the rf package plus licence files.
 cp "$root/src/$source_entry" "$work/root-script/$entry_name"
@@ -44,7 +44,11 @@ done
 
 pkgbuild --root "$work/root-script" --identifier "$script_id" --version "$version" \
     --install-location "$script_loc" "$work/components/$script_pkg_file"
+# The app component's preinstall removes the previous version's app folder (no stale files).
+"$py" "$root/scripts/mac_pkg_info.py" --preinstall "$work/scripts-app/preinstall"
+chmod 755 "$work/scripts-app/preinstall"
 pkgbuild --root "$work/root-app" --identifier "$app_id" --version "$version" \
+    --scripts "$work/scripts-app" \
     --install-location "$app_loc" "$work/components/$app_pkg_file"
 
 "$py" "$root/scripts/mac_pkg_info.py" --distribution "$work/distribution.xml"

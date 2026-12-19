@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -282,3 +284,72 @@ def test_iss_removes_the_empty_app_data_folder_after_uninstall():
     # The window's Settings › Uninstall runs the uninstaller by this name with /SILENT.
     assert uninstall.INNO_UNINSTALLER == "unins000.exe"
     assert "DefaultDirName={localappdata}\\{#AppId}\\app" in text
+
+
+# --- upgrades: no stale files from an older version ---------------------------------------
+
+
+def test_iss_deletes_old_package_folders_before_installing():
+    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    section = text.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
+    entries = re.findall(r'^Type: \w+; Name: "(.+?)"', section, re.M)
+    expected = sorted(p.name for p in (ROOT / "src" / "rf").iterdir()
+                      if p.is_dir() and p.name != "__pycache__")
+    assert sorted(entries) == ["{app}\\" + name for name in expected]
+    # Only those folders: {app} itself holds the uninstaller, which must survive an upgrade.
+
+
+def test_preinstall_rendering():
+    template = (ROOT / "installer" / "macos" / "app-preinstall.sh").read_text(encoding="utf-8")
+    text = mac.render_preinstall(INFO, template)
+    assert '"$HOME/Library/Application Support/FooBar/app"' in text
+    assert "@" not in text
+    assert text.startswith("#!/bin/sh\n")
+    with pytest.raises(ValueError):
+        mac.render_preinstall({**INFO, "app_id": 'Foo"; rm -rf /'}, template)
+
+
+def test_build_pkg_passes_the_preinstall_to_the_app_component():
+    text = (ROOT / "installer" / "macos" / "build_pkg.sh").read_text(encoding="utf-8")
+    assert "--preinstall" in text
+    app_build = text.split("pkgbuild")[2]  # the second call builds the app component
+    assert "--scripts" in app_build and '"$app_id"' in app_build
+
+
+def test_mac_pkg_info_cli_writes_executable_preinstall(tmp_path):
+    out = tmp_path / "scripts" / "preinstall"
+    out.parent.mkdir()
+    subprocess.run([sys.executable, str(SCRIPTS / "mac_pkg_info.py"), "--preinstall", str(out)],
+                   check=True)
+    text = out.read_bytes().decode("utf-8")
+    assert f"Library/Application Support/{config.APP_ID}/app" in text
+    assert "\r" not in text
+
+
+SH = shutil.which("sh")
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_preinstall_removes_only_the_old_app_folder(tmp_path):
+    template = (ROOT / "installer" / "macos" / "app-preinstall.sh").read_text(encoding="utf-8")
+    script = tmp_path / "preinstall"
+    script.write_bytes(mac.render_preinstall(INFO, template).encode("utf-8"))
+    home = tmp_path / "home"
+    data = home / "Library" / "Application Support" / "FooBar"
+    (data / "app" / "rf_old").mkdir(parents=True)
+    (data / "app" / "rf_old" / "gone.py").write_text("x", encoding="utf-8")
+    (data / "bin").mkdir()
+    (data / "settings.json").write_text("{}", encoding="utf-8")
+
+    def run(env_home):
+        env = {k: v for k, v in os.environ.items() if k != "HOME"}
+        if env_home is not None:
+            env["HOME"] = env_home
+        return subprocess.run([SH, str(script), "pkg", "target", "/"], env=env).returncode
+
+    assert run(None) == 0 and (data / "app").exists()  # no HOME: do nothing
+    assert run("/") == 0 and (data / "app").exists()
+    assert run(str(home)) == 0
+    assert not (data / "app").exists()
+    assert (data / "bin").exists() and (data / "settings.json").exists()
+    assert run(str(home)) == 0  # fresh install: nothing to remove

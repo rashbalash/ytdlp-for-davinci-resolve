@@ -56,6 +56,15 @@ ArchitecturesAllowed=x64compatible
 FinishedLabel=Setup has finished installing [name] on your computer.%n%nOpen DaVinci Resolve Studio and choose Workspace › Scripts › {#AppName}.
 FinishedLabelNoIcons=Setup has finished installing [name] on your computer.%n%nOpen DaVinci Resolve Studio and choose Workspace › Scripts › {#AppName}.
 
+[InstallDelete]
+; An upgrade first removes the previous version's code, so modules a newer version no longer
+; ships cannot linger. Keep one line per folder in src\rf (a test checks this); never delete
+; {app} itself, which holds the uninstaller.
+Type: filesandordirs; Name: "{app}\assets"
+Type: filesandordirs; Name: "{app}\rf_engine"
+Type: filesandordirs; Name: "{app}\rf_resolve"
+Type: filesandordirs; Name: "{app}\rf_ui"
+
 [Files]
 Source: "{#EntrySource}"; DestDir: "{userappdata}\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility"; DestName: "{#AppName}.py"; Flags: ignoreversion
 Source: "..\..\src\rf\*"; DestDir: "{app}"; Excludes: "__pycache__,*.pyc"; Flags: ignoreversion recursesubdirs createallsubdirs

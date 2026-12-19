@@ -3,6 +3,7 @@
     python scripts/mac_pkg_info.py                      # all values as JSON
     python scripts/mac_pkg_info.py --field pkg_name     # one value, plain text
     python scripts/mac_pkg_info.py --distribution OUT   # render installer/macos/distribution.xml
+    python scripts/mac_pkg_info.py --preinstall OUT     # render installer/macos/app-preinstall.sh
 
 installer/macos/build_pkg.sh reads these so it only orchestrates pkgbuild/productbuild.
 """
@@ -19,6 +20,8 @@ from xml.sax.saxutils import escape, quoteattr
 from product_info import ROOT, product_info
 
 DISTRIBUTION_TEMPLATE = ROOT / "installer" / "macos" / "distribution.xml"
+PREINSTALL_TEMPLATE = ROOT / "installer" / "macos" / "app-preinstall.sh"
+_SAFE_SHELL_PATH = re.compile(r"^[A-Za-z0-9 ._/-]+$")
 SCRIPT_PKG_FILE = "script.pkg"
 APP_PKG_FILE = "app.pkg"
 # Paths are written as for the system domain; in the current-user-home domain the Installer
@@ -73,6 +76,14 @@ def render_distribution(info: dict[str, str], template: str) -> str:
     return template
 
 
+def render_preinstall(info: dict[str, str], template: str) -> str:
+    """The app component's preinstall script, removing the old app folder under $HOME."""
+    app_dir = install_locations(info)["app"].lstrip("/")
+    if not _SAFE_SHELL_PATH.match(app_dir) or ".." in app_dir:
+        raise ValueError(f"unsafe app folder for a shell script: {app_dir!r}")
+    return template.replace("@APP_DIR@", app_dir)
+
+
 def pkg_values(info: dict[str, str]) -> dict[str, str]:
     ids, loc = pkg_identifiers(info), install_locations(info)
     return {
@@ -94,12 +105,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--field", help="print one value as plain text")
     parser.add_argument("--distribution", metavar="OUT", help="write the rendered distribution XML")
+    parser.add_argument("--preinstall", metavar="OUT", help="write the app preinstall script")
     args = parser.parse_args(argv)
     info = product_info()
     values = pkg_values(info)
     if args.distribution:
         text = render_distribution(info, DISTRIBUTION_TEMPLATE.read_text(encoding="utf-8"))
         Path(args.distribution).write_text(text, encoding="utf-8")
+    elif args.preinstall:
+        text = render_preinstall(info, PREINSTALL_TEMPLATE.read_text(encoding="utf-8"))
+        out = Path(args.preinstall)
+        out.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))  # LF: it is run by sh
+        out.chmod(0o755)
     elif args.field:
         if args.field not in values:
             print(f"unknown field {args.field!r}; one of {', '.join(values)}", file=sys.stderr)
