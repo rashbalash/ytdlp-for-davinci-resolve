@@ -796,3 +796,19 @@ def test_stale_runner_replaced_during_fetch_says_cancelling_and_marks_rows(env, 
     assert env.view.queue == [(URL, "Cancelled"), (URL2, "Cancelled")]
     assert "Fetching" not in env.view.status
     assert env.runners[-1].download_dir == tmp_path / "Media"
+
+
+def test_folder_change_between_link_fetches_continues_on_new_runner(env, tmp_path):
+    c = env.started()
+    c.fetch(f"{URL} {URL2}")
+    first = env.runners[0].fetches[0]
+    c.update_setting("download_dir", str(tmp_path / "Media"))
+    first.info, first.state = vinfo(), JobState.DONE
+    c.on_timer()  # next link starts on a fresh runner for the new folder
+    assert len(env.runners) == 2 and env.runners[1].download_dir == tmp_path / "Media"
+    second = env.runners[1].fetches[0]
+    assert second.spec.url == URL2
+    second.info, second.state = vinfo("def", "Other"), JobState.DONE
+    c.on_timer()
+    assert env.view.queue == [("Clip", "Ready"), ("Other", "Ready")]
+    assert env.view.status == "Ready"

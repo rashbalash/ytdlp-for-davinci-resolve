@@ -279,12 +279,12 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
             dialogs.message(APP_NAME, f"Couldn't open {paths.logs_dir}: {exc}")
 
     def uninstall_confirmed(remove_data: bool) -> None:
+        settings.hide()  # commits pending fields now, so nothing re-creates app data later
         message = ctl.uninstall(remove_data, close_log)
         if message is None:  # refused (set-up or update running); the status line says why
             return
         state["closed"] = True
         timer.Stop()
-        settings.hide()
         dialogs.hide_all()
         win.Hide()
         dialogs.message(APP_NAME, message, on_close=disp.ExitLoop)

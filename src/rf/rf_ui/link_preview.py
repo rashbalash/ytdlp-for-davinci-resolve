@@ -60,8 +60,13 @@ class LinkPreview:
 
     def _next(self) -> None:
         self._job = None
-        if self._queue:
-            self._job = self.host.ensure_runner().fetch_info(self._queue.pop(0))
+        if not self._queue:
+            return
+        url = self._queue.pop(0)
+        # No fetch is live here, so replacing a stale runner (the user changed the folder or
+        # file name) leaves the remaining links queued: they continue on the new runner.
+        runner = self.host.ensure_runner()
+        self._job = runner.fetch_info(url)
 
     def check(self) -> str | None:
         """Advance after the current fetch finished; a message if a single link failed."""
@@ -101,10 +106,15 @@ class LinkPreview:
             self.host.view.set_thumbnail(path)
 
     def cancel(self) -> None:
-        """The runner was shut down: the current and waiting fetches will not complete."""
-        if self._job is not None:
-            for url in [self._job.spec.url, *self._queue]:
-                self.errors.setdefault(url, CANCELLED)
+        """The runner was shut down mid-fetch: the current and waiting links won't complete.
+
+        With no fetch outstanding (e.g. while _next replaces a stale runner) nothing was
+        interrupted, so waiting links are kept and continue on the new runner.
+        """
+        if self._job is None:
+            return
+        for url in [self._job.spec.url, *self._queue]:
+            self.errors.setdefault(url, CANCELLED)
         self._job = None
         self._queue = []
 

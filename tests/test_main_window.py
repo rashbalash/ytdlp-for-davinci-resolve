@@ -398,3 +398,21 @@ def test_entry_unexpected_error_outside_uimanager_prints(monkeypatch, tmp_path, 
     assert entry.main(object(), object(), object(), str(ROOT / "src" / "Resolve Fetch.py")) is False
     out = capsys.readouterr()
     assert "unexpected error" in out.out and "ZeroDivisionError" in out.err
+
+
+def test_uninstall_hides_settings_before_removing(app, monkeypatch):
+    order = []
+
+    def script(disp, win, items, fusion):
+        controller_mod.Services().uninstall = lambda remove_data: order.append("uninstall")
+        tick(disp)
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        real_hide = settings.Hide
+        settings.Hide = lambda: (order.append("settings_hidden"), real_hide())
+        settings.On.fire("Uninstall", "Clicked")
+        disp.windows[-1].On.fire("Uninstall", "Clicked")
+        disp.windows[-1].On.fire("OK", "Clicked")
+
+    run_window(app, script)
+    assert order == ["settings_hidden", "uninstall"]
