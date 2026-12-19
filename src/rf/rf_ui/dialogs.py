@@ -7,6 +7,7 @@ Default widget styling only.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -14,11 +15,23 @@ from pathlib import Path
 from rf_engine.config import APP_NAME
 from rf_ui.view_model import about_text
 
+log = logging.getLogger("resolve_fetch")
+
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ICON = ASSETS / "icon.png"
 PLACEHOLDER = ASSETS / "placeholder.png"
 UNINSTALL_QUESTION = f"Remove {APP_NAME} from DaVinci Resolve?"
 REMOVE_DATA_LABEL = "Also remove downloaded tools and settings"
+
+
+def guarded(fn: Callable) -> Callable:
+    """Wrap a UIManager event handler: it must never raise into Resolve (errors are logged)."""
+    def handler(ev=None) -> None:
+        try:
+            fn(ev)
+        except Exception:  # noqa: BLE001
+            log.exception("Event handler failed")
+    return handler
 
 
 def _ok_row(ui, buttons):
@@ -41,16 +54,18 @@ class Dialogs:
                 {"ID": win_id, "WindowTitle": title, "Geometry": [260, 260, *size]},
                 build(self.ui),
             )
-            win.On[win_id].Close = lambda ev: win.Hide()
+            win.On[win_id].Close = guarded(lambda ev: win.Hide())
             self._windows[name] = (win, win.GetItems())
             self._wire(name, win, win_id)
         return self._windows[name]
 
     def _wire(self, name: str, win, win_id: str) -> None:
+        @guarded
         def hide(ev=None) -> None:
             win.Hide()
 
         def call(key: str, *, close: bool = True):
+            @guarded
             def handler(ev=None) -> None:
                 if close:
                     win.Hide()

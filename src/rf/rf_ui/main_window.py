@@ -14,7 +14,7 @@ import time
 from rf_engine.config import APP_NAME
 from rf_ui import diagnostics
 from rf_ui.controller import WindowController
-from rf_ui.dialogs import PLACEHOLDER, Dialogs
+from rf_ui.dialogs import PLACEHOLDER, Dialogs, guarded
 from rf_ui.importer import BIN_SEPARATOR
 from rf_ui.main_layout import AUDIO_FORMATS, PRESETS, READY_WIDGETS, build_layout
 from rf_ui.services import AppPaths
@@ -315,15 +315,6 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
 
     settings = SettingsDialog(ui, disp, fusion, ctl, open_logs, dialogs.about,
                               lambda: dialogs.confirm_uninstall(uninstall_confirmed))
-
-    def guarded(fn):
-        """Event handlers must never raise into Resolve."""
-        def handler(ev=None) -> None:
-            try:
-                fn(ev)
-            except Exception:  # noqa: BLE001
-                log.exception("Event handler failed")
-        return handler
 
     def unless_muted(fn):
         return guarded(lambda ev: None if view.muted else fn(ev))

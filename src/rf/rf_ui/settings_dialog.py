@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 
 from rf_engine.config import APP_NAME, default_best_codec
+from rf_ui.dialogs import guarded
 
 log = logging.getLogger("resolve_fetch")
 
@@ -50,7 +51,10 @@ class SettingsDialog:
 
     def hide(self) -> None:
         if self._win is not None:
-            self._commit_text()
+            try:
+                self._commit_text()
+            except Exception:  # noqa: BLE001 - hiding (e.g. while the window closes) must work
+                log.exception("Saving the Settings fields failed")
             self._win.Hide()
 
     def _commit_text(self, ev=None) -> None:
@@ -113,26 +117,28 @@ class SettingsDialog:
         self._win, self._items = win, items
 
         def setting(name: str, read: Callable[[], object]):
+            @guarded
             def handler(ev=None) -> None:
                 if not self._muted:
                     self.controller.update_setting(name, read())
             return handler
 
-        win.On["DownloadDir"].EditingFinished = self._commit_text
-        win.On["Pattern"].EditingFinished = self._commit_text
-        win.On["CheckUpdates"].Clicked = setting("check_updates_on_launch",
-                                                 lambda: bool(items["CheckUpdates"].Checked))
-        win.On["Channel"].CurrentIndexChanged = setting(
+        on = win.On
+        on["DownloadDir"].EditingFinished = guarded(self._commit_text)
+        on["Pattern"].EditingFinished = guarded(self._commit_text)
+        on["CheckUpdates"].Clicked = setting("check_updates_on_launch",
+                                             lambda: bool(items["CheckUpdates"].Checked))
+        on["Channel"].CurrentIndexChanged = setting(
             "ytdlp_channel", lambda: CHANNELS[int(items["Channel"].CurrentIndex)][1])
-        win.On["Codec"].CurrentIndexChanged = setting(
+        on["Codec"].CurrentIndexChanged = setting(
             "best_codec", lambda: CODECS[int(items["Codec"].CurrentIndex)][1])
-        win.On["Browse"].Clicked = self._browse
-        win.On["Repair"].Clicked = lambda ev: (self.hide(), self.controller.repair_tools())
-        win.On["Logs"].Clicked = lambda ev: self._on_open_logs()
-        win.On["About"].Clicked = lambda ev: self._on_about()
-        win.On["Uninstall"].Clicked = lambda ev: self._on_uninstall()
-        win.On["Close"].Clicked = lambda ev: self.hide()
-        win.On[win_id].Close = lambda ev: self.hide()
+        on["Browse"].Clicked = guarded(self._browse)
+        on["Repair"].Clicked = guarded(lambda ev: (self.hide(), self.controller.repair_tools()))
+        on["Logs"].Clicked = guarded(lambda ev: self._on_open_logs())
+        on["About"].Clicked = guarded(lambda ev: self._on_about())
+        on["Uninstall"].Clicked = guarded(lambda ev: self._on_uninstall())
+        on["Close"].Clicked = guarded(lambda ev: self.hide())
+        on[win_id].Close = guarded(lambda ev: self.hide())
 
     def _load(self) -> None:
         s = self.controller.settings

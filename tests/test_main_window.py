@@ -227,6 +227,46 @@ def test_window_close_unregisters_the_exit_handler(app, monkeypatch):
     assert app["runners"][0].shutdowns == 1
 
 
+def test_settings_and_dialog_handlers_never_raise_into_resolve(app, caplog):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        ctl = seen_ctl[0]
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("handler bug")
+
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        ctl.update_setting = boom
+        ctl.repair_tools = boom
+        settings.On.fire("Channel", "CurrentIndexChanged")  # must not raise
+        settings.On.fire("CheckUpdates", "Clicked")
+        settings.On.fire("Repair", "Clicked")
+        settings.GetItems()["DownloadDir"].Text = "x"
+        settings.On.fire("DownloadDir", "EditingFinished")
+        ctl.new_bin = boom
+        win.On.fire("NewBin", "Clicked")
+        new_bin = disp.windows[-1]
+        new_bin.On.fire("Create", "Clicked")
+        new_bin.On.fire("Name", "ReturnPressed")
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    seen_ctl = []
+    real = main_window.WindowController
+
+    def capture(*args, **kwargs):
+        seen_ctl.append(real(*args, **kwargs))
+        return seen_ctl[-1]
+
+    import unittest.mock as mock
+
+    with caplog.at_level(logging.ERROR, logger="resolve_fetch"):
+        with mock.patch.object(main_window, "WindowController", capture):
+            seen = run_window(app, script)
+    assert seen["disp"].exited
+    assert caplog.text.count("handler bug") >= 5
+
+
 def test_settings_dialog_saves_and_help_copies_diagnostics(app):
     def script(disp, win, items, fusion):
         tick(disp)
