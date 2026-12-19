@@ -52,7 +52,7 @@ Download the latest installer from the [Releases page](https://github.com/rashba
 1. Click **More info**.
 2. Click **Run anyway**.
 
-<!-- TODO(owner): add docs/screenshots/smartscreen.png (see docs/screenshots/README.md) and show it here. -->
+<img src="docs/screenshots/smartscreen.png" alt="Windows SmartScreen prompt with Run anyway" width="400">
 
 **Manual install (fallback):** download the `-manual-` zip and follow its `INSTALL.txt`. In short, close Resolve, then copy two things (no administrator rights needed):
 
