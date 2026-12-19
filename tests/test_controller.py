@@ -20,6 +20,7 @@ from rf_engine.media import VideoInfo
 from rf_engine.presets import NOTE_NO_H264, JobSpec, Preset
 from rf_engine.settings import Settings, load_settings, save_settings
 from rf_engine.tools import ToolInstallError, ToolSpec
+from rf_engine.uninstall import UninstallResult
 from rf_resolve.bins import MISSING_BIN_NOTICE
 from rf_resolve.timeline import NO_TIMELINE
 from rf_ui import bin_picker, tools_flow
@@ -209,6 +210,7 @@ class Env:
         self.release = ("v9.9.9", "https://example.invalid/release")
         self.release_calls = 0
         self.uninstall_calls: list[bool] = []
+        self.uninstaller: Path | None = None
         self.runners: list[FakeRunner] = []
         self.thumbs: list[str] = []
         if project == "default":
@@ -263,7 +265,7 @@ class Env:
     def _uninstall(self, remove_data):
         self.log.append("uninstall")
         self.uninstall_calls.append(remove_data)
-        return []
+        return UninstallResult([], self.uninstaller)
 
     def _make_runner(self, tools, download_dir, index, pattern):
         runner = FakeRunner(self.log, tools, download_dir, index, pattern)
@@ -753,6 +755,14 @@ def test_uninstall_shuts_down_and_closes_log_before_removing(env):
     assert env.log[-3:] == ["shutdown", "close_log", "uninstall"]
     assert env.uninstall_calls == [True]
     assert message == ctl_mod.UNINSTALLED
+
+
+def test_uninstall_handed_to_the_windows_uninstaller_says_so(env, tmp_path):
+    env.uninstaller = tmp_path / "app" / "unins000.exe"
+    c = env.started()
+    message = c.uninstall(False, lambda: None)
+    assert message == ctl_mod.UNINSTALLER_STARTED
+    assert "media was kept" in message
 
 
 def test_uninstall_error_is_reported(env):

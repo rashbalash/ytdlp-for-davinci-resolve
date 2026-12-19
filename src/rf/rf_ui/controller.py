@@ -50,6 +50,10 @@ UNINSTALLED = (
     "Resolve Fetch was removed. Your downloaded media was kept. "
     "Restart DaVinci Resolve to update the Scripts menu."
 )
+UNINSTALLER_STARTED = (
+    "Resolve Fetch's uninstaller is finishing the removal. Your downloaded media was kept. "
+    "Restart DaVinci Resolve to update the Scripts menu."
+)
 UNINSTALL_FAILED = "Couldn't remove everything: {error}. Close Resolve and try again."
 DIAGNOSTICS_COPIED = "Diagnostics copied to the clipboard (also saved to {path})."
 DIAGNOSTICS_SAVED = "Diagnostics saved to {path}."
@@ -436,10 +440,10 @@ class WindowController:
         self.close()
         close_log()
         try:
-            self.services.uninstall(remove_data)
+            result = self.services.uninstall(remove_data)
         except OSError as exc:
             return UNINSTALL_FAILED.format(error=exc)
-        return UNINSTALLED
+        return UNINSTALLER_STARTED if getattr(result, "uninstaller", None) else UNINSTALLED
 
     # --- status ---------------------------------------------------------------------------
 

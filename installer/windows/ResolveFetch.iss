@@ -69,12 +69,18 @@ Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+// Settings › Uninstall in the window runs this uninstaller with /SILENT after removing the
+// tools and settings itself when asked to, so the question is only asked when run from
+// Windows' Apps list.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  if CurUninstallStep = usPostUninstall then
   begin
-    if MsgBox('Also remove downloaded tools and settings?', mbConfirmation,
-              MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      DelTree(ExpandConstant('{localappdata}\{#AppId}'), True, True, True);
+    if not UninstallSilent then
+      if MsgBox('Also remove downloaded tools and settings?', mbConfirmation,
+                MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(ExpandConstant('{localappdata}\{#AppId}'), True, True, True);
+    // Only removed when nothing is left in it.
+    RemoveDir(ExpandConstant('{localappdata}\{#AppId}'));
   end;
 end;

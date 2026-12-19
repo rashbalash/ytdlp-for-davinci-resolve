@@ -11,6 +11,7 @@ from typing import Any
 from rf_engine import config, tools, updates
 from rf_engine.config import ToolPaths
 from rf_engine.jobs import JobRunner
+from rf_engine.uninstall import UninstallResult
 from rf_engine.uninstall import uninstall as uninstall_addon
 from rf_ui import background, diagnostics
 
@@ -47,7 +48,7 @@ class Services:
     latest_release: Callable[[str], tuple[str, str] | None] = updates.latest_release
     fetch_thumbnail: Callable[[str, Path, Path], Path | None] = background.fetch_thumbnail
     tool_versions: Callable[[ToolPaths], dict[str, str]] = diagnostics.tool_versions
-    uninstall: Callable[[bool], list[Path]] = uninstall_addon
+    uninstall: Callable[[bool], UninstallResult] = uninstall_addon
     make_runner: Callable[..., Any] = JobRunner
     now: Callable[[], datetime] = field(default=_now)
     spawn: Callable[[Callable[[], None]], None] = background.start_daemon_thread

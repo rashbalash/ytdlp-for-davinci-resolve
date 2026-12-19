@@ -272,3 +272,13 @@ def test_manual_zip_contents(tmp_path):
     assert "%APPDATA%" in install and "%LOCALAPPDATA%" in install
     assert f"~/Library/Application Support/{config.APP_ID}/app/" in install
     assert "Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/" in install
+
+
+def test_iss_removes_the_empty_app_data_folder_after_uninstall():
+    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    code = text.split("[Code]", 1)[1]
+    assert "usPostUninstall" in code
+    assert "RemoveDir(ExpandConstant('{localappdata}\\{#AppId}'))" in code
+    # The window's Settings › Uninstall runs the uninstaller by this name with /SILENT.
+    assert uninstall.INNO_UNINSTALLER == "unins000.exe"
+    assert "DefaultDirName={localappdata}\\{#AppId}\\app" in text

@@ -93,7 +93,10 @@ First try **Update yt-dlp** in the window, then Settings › Repair tools. For b
 
 ## Uninstall
 
-Open **Settings › Uninstall…** in the window (optionally also removing tools and settings; your downloaded media is kept), then restart Resolve. On Windows you can also use Apps & features.
+Open **Settings › Uninstall…** in the window (optionally also removing tools and settings; your downloaded media is kept), then restart Resolve.
+
+- **Windows, installed with the installer:** the window removes the tools and settings if you ticked the box, then starts the Windows uninstaller, which removes the add-on and its entry in **Settings › Apps › Installed apps**. You can also uninstall from that list directly; it asks whether to remove the tools and settings.
+- **macOS, or installed by hand from the zip:** the window removes the files itself.
 
 ## Building from source / releasing
 
