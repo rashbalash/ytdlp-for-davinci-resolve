@@ -421,12 +421,26 @@ def test_uninstall_flow_closes_log_before_removing(app, monkeypatch):
 # --- entry script ----------------------------------------------------------------------
 
 
+def isolate_app_home(monkeypatch, root):
+    """Point the per-user app folder at `root` on every platform (Windows and macOS rules)."""
+    monkeypatch.setenv("LOCALAPPDATA", str(root))
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+
+
 def load_entry():
     spec = importlib.util.spec_from_file_location("ytdlp_for_resolve_entry",
                                                   ROOT / "src" / "YT-DLP Downloader.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_entry_app_folder_stays_inside_the_isolated_home(monkeypatch, tmp_path, platform):
+    monkeypatch.setattr(sys, "platform", platform)
+    isolate_app_home(monkeypatch, tmp_path)
+    assert tmp_path in load_entry().app_lib_dir().parents
 
 
 def test_entry_outside_resolve_prints_a_clear_message(capsys):
@@ -438,14 +452,14 @@ def test_entry_outside_resolve_prints_a_clear_message(capsys):
 def test_entry_app_folder_rule_matches_config(monkeypatch, tmp_path):
     from rf_engine import config
 
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     assert entry.app_lib_dir() == config.app_lib_dir()
     assert entry.APP_ID == config.APP_ID and entry.APP_NAME == config.APP_NAME
 
 
 def test_entry_prefers_installed_folder_then_dev_sibling(monkeypatch, tmp_path):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     dev_script = ROOT / "src" / "YT-DLP Downloader.py"
     assert entry.find_library(str(dev_script)) == ROOT / "src" / "rf"
@@ -457,7 +471,7 @@ def test_entry_prefers_installed_folder_then_dev_sibling(monkeypatch, tmp_path):
 
 
 def test_entry_import_failure_shows_install_message(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     fusion = FakeFusion()
     shown = []
@@ -474,7 +488,7 @@ def test_entry_import_failure_shows_install_message(monkeypatch, tmp_path, capsy
 
 
 def test_entry_runs_the_window(monkeypatch, tmp_path):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)  # keep test modules
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -506,7 +520,7 @@ def test_dev_install_copies_installed_layout(tmp_path, monkeypatch):
 
 
 def test_entry_reports_unexpected_errors_from_the_window(monkeypatch, tmp_path):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -529,7 +543,7 @@ def test_entry_reports_unexpected_errors_from_the_window(monkeypatch, tmp_path):
 
 
 def test_entry_unexpected_error_outside_uimanager_prints(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    isolate_app_home(monkeypatch, tmp_path)
     entry = load_entry()
     monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)
     monkeypatch.setattr(sys, "path", list(sys.path))
