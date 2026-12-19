@@ -92,6 +92,24 @@ def _fresh_cache():
     tools._DOWNLOADS.clear()
 
 
+_REAL_RUN_QUIET = tools.run_quiet
+
+
+@pytest.fixture(autouse=True)
+def _fake_binaries_run(monkeypatch):
+    # Test payloads are not real executables; on a real Mac the post-install
+    # "does it run" check would execute them. Tests that care pass run= explicitly.
+    monkeypatch.setattr(tools, "run_quiet", lambda args: 0)
+
+
+def test_install_runs_mac_check_with_default_runner_on_darwin(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools.sys, "platform", "darwin")
+    calls = []
+    monkeypatch.setattr(tools, "run_quiet", lambda args: calls.append(args) or 0)
+    install_tool(spec(sha256=sha(b"p")), tmp_path, lambda f: None, fetch=fake(b"p"))
+    assert calls and calls[0][0].endswith(".out")
+
+
 def test_manifest_has_all_tools_for_each_platform():
     for key in ("win-x64", "mac-arm64", "mac-x64"):
         assert {t.name for t in load_manifest(key)} == {"yt-dlp", "ffmpeg", "ffprobe", "deno"}
@@ -414,9 +432,9 @@ def test_check_tools_uses_correct_version_flags(tmp_path):
 
 
 def test_run_quiet_never_raises(tmp_path):
-    assert tools.run_quiet([str(tmp_path / "missing")]) != 0
-    assert tools.run_quiet([sys.executable, "-c", "pass"]) == 0
-    assert tools.run_quiet([sys.executable, "-c", "raise SystemExit(3)"]) == 3
+    assert _REAL_RUN_QUIET([str(tmp_path / "missing")]) != 0
+    assert _REAL_RUN_QUIET([sys.executable, "-c", "pass"]) == 0
+    assert _REAL_RUN_QUIET([sys.executable, "-c", "raise SystemExit(3)"]) == 3
 
 
 def test_run_quiet_timeout_is_nonzero(monkeypatch):
@@ -426,7 +444,7 @@ def test_run_quiet_timeout_is_nonzero(monkeypatch):
         raise subprocess.TimeoutExpired("x", 15)
 
     monkeypatch.setattr(subprocess, "run", boom)
-    assert tools.run_quiet(["x"]) != 0
+    assert _REAL_RUN_QUIET(["x"]) != 0
 
 
 def test_update_args_channel(tmp_path):

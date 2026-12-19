@@ -280,9 +280,10 @@ def install_tool(
     tools_dir: Path,
     on_progress: Callable[[float], None],
     fetch: Callable = urlopen,
-    run: Callable[[list[str]], int] = run_quiet,
+    run: Callable[[list[str]], int] | None = None,
 ) -> None:
     """Download, verify (before extracting), extract and atomically install spec."""
+    run = run or run_quiet  # resolved at call time so tests can stub run_quiet
     if spec.filename != Path(spec.filename).name or spec.filename in ("", ".", ".."):
         raise ToolInstallError(f"Unsafe file name: {spec.filename!r}")
     tmp_dir = tools_dir / TMP_DIRNAME
