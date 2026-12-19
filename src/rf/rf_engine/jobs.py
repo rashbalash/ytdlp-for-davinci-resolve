@@ -270,6 +270,11 @@ class JobRunner:
         if self._run is not None:
             self._stop(self._run)
 
+    def cancel_fetch(self) -> None:
+        """Stop the info fetch, if one is running (downloads are not affected)."""
+        if self._fetch is not None:
+            self._stop(self._fetch)
+
     def cancel_pending(self) -> list[Job]:
         """Cancel every job still waiting to start; return the jobs that changed."""
         pending = [j for j in self._jobs if j.state is JobState.QUEUED]

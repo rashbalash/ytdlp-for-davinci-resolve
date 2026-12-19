@@ -469,6 +469,21 @@ def test_retry_requeues_failed_job(tmp_path):
     assert len(r.fakes.of("info")) == 1  # info kept across retry
 
 
+def test_cancel_fetch_stops_only_the_info_fetch(tmp_path):
+    r = runner(tmp_path)
+    download = r.add(video_spec, info_for())
+    advance_until(r, download, JobState.DOWNLOADING)
+    fetch = r.fetch_info(URL)
+    r.tick()
+    assert fetch.state is JobState.FETCHING
+    r.cancel_fetch()
+    assert fetch.state is JobState.CANCELLED and r.fakes.of("info")[-1].cancelled
+    assert download.state is JobState.DOWNLOADING
+    r.cancel_fetch()  # nothing to cancel: no-op
+    run_until_settled(r)
+    assert download.state is JobState.IMPORT_READY and fetch.state is JobState.CANCELLED
+
+
 def test_retry_ignores_jobs_that_did_not_fail(tmp_path):
     r = runner(tmp_path)
     job = r.add(video_spec, info_for())

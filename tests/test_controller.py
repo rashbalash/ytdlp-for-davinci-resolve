@@ -62,6 +62,7 @@ class FakeView:
         self.clipboard_ok = True
         self.settings_applied = None
         self.preset = None
+        self.retry_visible = False
 
     def apply_settings(self, s, qualities, quality):
         self.settings_applied = (s.preset, s.audio_format, s.add_to_timeline)
@@ -107,6 +108,9 @@ class FakeView:
 
     def set_preset(self, value):
         self.preset = value
+
+    def set_retry_visible(self, visible):
+        self.retry_visible = visible
 
     def set_bins(self, root, selected):
         self.bins = (root, selected)
@@ -161,6 +165,18 @@ class FakeRunner:
     def mark_imported(self, job):
         if job.state is JobState.IMPORT_READY:
             job.state = JobState.DONE
+
+    def retry(self, job):
+        """Like JobRunner.retry: only this runner's failed/cancelled jobs are re-queued."""
+        self.log.append("retry")
+        if job in self._jobs and job.state in (JobState.FAILED, JobState.CANCELLED):
+            job.state, job.error, job.output = JobState.QUEUED, None, None
+
+    def cancel_fetch(self):
+        self.log.append("cancel_fetch")
+        for j in self.fetches:
+            if j.state in (JobState.QUEUED, JobState.FETCHING):
+                j.state = JobState.CANCELLED
 
     def shutdown(self):
         """Like JobRunner.shutdown: running and waiting work ends up CANCELLED."""
@@ -879,3 +895,103 @@ def test_picking_video_with_quality_above_1080_lowers_quality(env):
     assert c.settings.preset == "video" and env.view.preset != "best"
     assert env.view.qualities == ([2160, 1440, 1080, 720], 1080)
     assert c.settings.quality == 1080 and env.view.size_hint is None
+
+
+# --- retry failed and cancelling a fetch ------------------------------------------------
+
+FIVE = [f"https://www.youtube.com/watch?v=v{i}" for i in range(5)]
+
+
+def finish(env, job, name, failed=False):
+    if failed:
+        job.state = JobState.FAILED
+        job.error = UserError(ErrorKind.NETWORK, "No internet connection.")
+        return
+    job.info = vinfo(name, name)
+    job.output = env.paths.default_download_dir / f"{name}.mp4"
+    job.state = JobState.IMPORT_READY
+
+
+def five_link_batch_with_one_failure(env):
+    c = env.started()
+    c.download(" ".join(FIVE), False, "", "")
+    jobs = env.runners[0].jobs
+    for i, job in enumerate(jobs):
+        finish(env, job, f"v{i}", failed=(i == 2))
+    c.on_timer()
+    assert len(env.pool.imported) == 4
+    return c, jobs
+
+
+def imported_paths(env):
+    return [paths[0] for _, paths in env.pool.imported]
+
+
+def test_retry_failed_reruns_only_the_failed_link(env):
+    c, jobs = five_link_batch_with_one_failure(env)
+    assert env.view.retry_visible is True
+    assert "1 failed" in env.view.status
+    c.retry_failed()
+    assert [j.state for j in jobs] == [JobState.DONE] * 2 + [JobState.QUEUED] + [JobState.DONE] * 2
+    assert env.runners[0].jobs == jobs and len(env.runners) == 1  # re-queued in place
+    assert env.view.retry_visible is False
+    finish(env, jobs[2], "v2")
+    c.on_timer()
+    c.on_timer()
+    paths = imported_paths(env)
+    assert len(paths) == 5 and len(set(paths)) == 5  # no duplicate imports
+    assert env.view.status == "Finished · 5 done, 0 failed"
+
+
+def test_download_with_same_links_requeues_only_failed_and_cancelled(env):
+    c, jobs = five_link_batch_with_one_failure(env)
+    jobs[4].state = JobState.CANCELLED
+    c.download(" ".join(FIVE), False, "", "")
+    assert env.runners[0].jobs == jobs
+    assert [j.state for j in jobs].count(JobState.QUEUED) == 2
+    assert jobs[2].state is JobState.QUEUED and jobs[4].state is JobState.QUEUED
+
+
+def test_download_with_other_links_or_settings_starts_a_new_batch(env):
+    c, jobs = five_link_batch_with_one_failure(env)
+    c.set_quality(720)
+    c.download(" ".join(FIVE), False, "", "")
+    assert len(env.runners[0].jobs) == 10
+    assert jobs[2].state is JobState.FAILED
+
+
+def test_retry_after_runner_replaced_requeues_on_the_new_runner(env, tmp_path):
+    c, jobs = five_link_batch_with_one_failure(env)
+    c.update_setting("download_dir", str(tmp_path / "Media"))
+    c.retry_failed()
+    assert len(env.runners) == 2
+    new = env.runners[1].jobs
+    assert len(new) == 1 and new[0].spec == jobs[2].spec
+    assert c._batch[2] is new[0] and c._batch[:2] == jobs[:2]
+    finish(env, new[0], "v2")
+    c.on_timer()
+    assert len(set(imported_paths(env))) == 5
+
+
+def test_retry_button_hidden_without_failures(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    finish(env, env.runners[0].jobs[0], "abc")
+    c.on_timer()
+    assert env.view.retry_visible is False
+    c.retry_failed()
+    assert "retry" not in env.log
+
+
+def test_cancel_is_enabled_while_fetching_and_stops_the_fetch(env):
+    c = env.started()
+    c.fetch(f"{URL} {URL2}")
+    assert env.view.cancel_enabled is True
+    c.cancel()
+    assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("cancel_fetch")
+    assert env.runners[0].fetches[0].state is JobState.CANCELLED
+    assert env.view.queue == [(URL, "Cancelled"), (URL2, "Cancelled")]
+    assert env.view.cancel_enabled is False
+    assert env.view.status == "Ready"
+    c.on_timer()
+    assert len(env.runners[0].fetches) == 1  # the second link was never fetched

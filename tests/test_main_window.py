@@ -50,6 +50,9 @@ class Runner:
     def mark_imported(self, job):
         job.state = JobState.DONE
 
+    def retry(self, job):
+        job.state = JobState.QUEUED
+
     def shutdown(self):
         self.shutdowns += 1
 
@@ -152,6 +155,23 @@ def test_events_drive_the_controller(app):
     saved = load_settings(app["paths"].settings)
     assert saved.preset == "audio" and saved.bin_path == ["Master", "Footage"]
     assert app["runners"][0].shutdowns == 1
+
+
+def test_retry_failed_button_appears_and_requeues(app):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        assert items["Retry"].Hidden is True and items["Retry"].Text == "Retry failed"
+        items["Urls"].Text = URL
+        win.On.fire("Download", "Clicked")
+        job = app["runners"][0].jobs[0]
+        job.state = JobState.FAILED
+        tick(disp)
+        assert items["Retry"].Hidden is False and items["Retry"].Enabled is True
+        win.On.fire("Retry", "Clicked")
+        assert job.state is JobState.QUEUED and items["Retry"].Hidden is True
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
 
 
 def test_settings_dialog_saves_and_help_copies_diagnostics(app):

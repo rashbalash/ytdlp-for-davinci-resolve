@@ -40,6 +40,7 @@ class UIView:
         self._ready = False
         self._range_allowed = True
         self._status = None
+        self._retry_visible = False
         self._queue: list[tuple[str, str]] = []
         self._queue_items: list = []
         self.quality_options: list[int] = []
@@ -104,6 +105,11 @@ class UIView:
 
     def set_cancel_enabled(self, enabled: bool) -> None:
         self.items["Cancel"].Enabled = enabled
+
+    def set_retry_visible(self, visible: bool) -> None:
+        if visible != self._retry_visible:  # called every tick: only touch it on a change
+            self._retry_visible = visible
+            self.items["Retry"].Hidden = not visible
 
     def set_preview(self, title: str, line: str) -> None:
         self.items["Title"].Text = title
@@ -333,6 +339,7 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
     on["Urls"].ReturnPressed = guarded(lambda ev: ctl.fetch(items["Urls"].Text))
     on["Download"].Clicked = guarded(lambda ev: ctl.download(items["Urls"].Text, *range_args()))
     on["Cancel"].Clicked = guarded(lambda ev: ctl.cancel())
+    on["Retry"].Clicked = guarded(lambda ev: ctl.retry_failed())
     on["Preset"].CurrentIndexChanged = unless_muted(
         lambda ev: ctl.set_preset(PRESETS[int(items["Preset"].CurrentIndex)][1]))
     on["Quality"].CurrentIndexChanged = unless_muted(

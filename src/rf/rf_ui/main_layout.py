@@ -9,7 +9,7 @@ AUDIO_FORMATS = [("WAV", "wav"), ("MP3", "mp3")]
 THUMB_SIZE = [128, 72]
 _LABEL_WIDTH = 70
 READY_WIDGETS = ("Urls", "Fetch", "Preset", "TimeRange", "In", "Out", "Bins", "RefreshBins",
-                 "NewBin", "AddToTimeline", "UpdateYtdlp", "Download")
+                 "NewBin", "AddToTimeline", "UpdateYtdlp", "Download", "Retry")
 
 
 def _label(ui, text: str):
@@ -64,6 +64,7 @@ def build_layout(ui):
         ui.HGroup({"Weight": 0}, [
             ui.Label({"ID": "Status", "Text": "", "WordWrap": True}),
             ui.Label({"ID": "Bar", "Text": "", "Weight": 0}),
+            ui.Button({"ID": "Retry", "Text": "Retry failed", "Hidden": True, "Weight": 0}),
             ui.Button({"ID": "Cancel", "Text": "Cancel", "Enabled": False, "Weight": 0}),
         ]),
         ui.HGroup({"Weight": 0}, [

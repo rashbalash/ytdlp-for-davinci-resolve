@@ -56,6 +56,7 @@ DIAGNOSTICS_SAVED = "Diagnostics saved to {path}."
 
 _ACTIVE = (JobState.FETCHING, JobState.DOWNLOADING, JobState.CONVERTING)
 _PENDING = (JobState.QUEUED, *_ACTIVE, JobState.IMPORT_READY)
+_RETRYABLE = (JobState.FAILED, JobState.CANCELLED)
 _DIALOG_SETTINGS = {
     "download_dir", "filename_pattern", "check_updates_on_launch", "ytdlp_channel", "best_codec",
 }
@@ -79,6 +80,8 @@ class WindowController:
         self._notice: str | None = None
         self.preview = LinkPreview(self)
         self._batch: list[Job] = []
+        self._batch_key: tuple | None = None  # what the batch was asked for (see download)
+        self._batch_runner = None  # the runner the batch's jobs belong to
         self._notes: dict[Job, str] = {}
 
     @property
@@ -151,14 +154,45 @@ class WindowController:
             if section is None:
                 self.render()
                 return
-        runner = self.ensure_runner()
-        if not self._busy():
-            self._batch, self._notes = [], {}
         codec = self.settings.best_codec or default_best_codec()
+        key = (tuple(urls), self._preset(), self.preview.quality, self.settings.audio_format,
+               section, codec)
+        if not self._busy() and key == self._batch_key and self._retryable():
+            self.retry_failed()  # same links and choices again: only redo what didn't finish
+            return
+        runner = self.ensure_runner()
+        if self._busy():
+            self._batch_key = None  # a mixed batch is never matched again
+        else:
+            self._batch, self._notes, self._batch_key = [], {}, key
+            self._batch_runner = runner
         for url in urls:
             spec = JobSpec(url, self._preset(), self.preview.quality,
                            self.settings.audio_format, section, codec)
             self._batch.append(runner.add(spec, self.preview.infos.get(url)))
+        self.render()
+
+    def _retryable(self) -> list[Job]:
+        return [j for j in self._batch if j.state in _RETRYABLE]
+
+    def retry_failed(self) -> None:
+        """Re-queue the batch's failed and cancelled links; finished ones are left alone."""
+        if not self.tools.ready:
+            self.notify(STATUS_NOT_READY)
+            return
+        if not self._retryable():
+            return
+        runner = self.ensure_runner()
+        for position, job in enumerate(self._batch):
+            if job.state not in _RETRYABLE:
+                continue
+            self._notes.pop(job, None)
+            if runner is self._batch_runner:
+                runner.retry(job)  # in place: same job, same row
+            else:  # the runner was replaced (new folder or file name, repair)
+                self._batch[position] = runner.add(job.spec, job.info)
+        self._batch_runner = runner
+        self._notice = None
         self.render()
 
     def _section(self, url: str, in_text: str, out_text: str) -> tuple[float, float] | None:
@@ -175,12 +209,18 @@ class WindowController:
         return start, end
 
     def cancel(self) -> None:
-        if not self._busy():
+        """Cancel the downloads and any running Fetch (its links show as cancelled)."""
+        fetching = self.preview.fetching
+        if not self._busy() and not fetching:
             return
         self._show_now(STATUS_CANCELLING)
         if self._runner is not None:
             self._runner.cancel_pending()
             self._runner.cancel_current()
+            if fetching:
+                self._runner.cancel_fetch()
+        if fetching:
+            self.preview.cancel()
         self.render()
 
     # --- timer and import -----------------------------------------------------------------
@@ -401,7 +441,8 @@ class WindowController:
             text = f"{text}\n{self._notice}"
         self.view.set_status(text)
         self.view.set_progress(progress)
-        self.view.set_cancel_enabled(self._busy())
+        self.view.set_cancel_enabled(self._busy() or self.preview.fetching)
+        self.view.set_retry_visible(bool(self._retryable()))
         self.view.set_queue(self._rows())
 
     def _status(self) -> tuple[str, float | None]:
