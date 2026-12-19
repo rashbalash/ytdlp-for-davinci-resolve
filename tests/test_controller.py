@@ -147,12 +147,24 @@ class FakeRunner:
             if j.state in (JobState.DOWNLOADING, JobState.CONVERTING, JobState.FETCHING):
                 j.state = JobState.CANCELLED
 
+    def cancel_pending(self):
+        self.log.append("cancel_pending")
+        pending = [j for j in self._jobs if j.state is JobState.QUEUED]
+        for j in pending:
+            j.state = JobState.CANCELLED
+        return pending
+
     def mark_imported(self, job):
         if job.state is JobState.IMPORT_READY:
             job.state = JobState.DONE
 
     def shutdown(self):
+        """Like JobRunner.shutdown: running and waiting work ends up CANCELLED."""
         self.log.append("shutdown")
+        live = (JobState.QUEUED, JobState.FETCHING, JobState.DOWNLOADING, JobState.CONVERTING)
+        for j in self._jobs + self.fetches:
+            if j.state in live:
+                j.state = JobState.CANCELLED
 
 
 class Env:
@@ -450,12 +462,12 @@ def test_every_setting_change_is_saved(env):
     c.update_setting("best_codec", "prores")
     c.update_setting("check_updates_on_launch", False)
     c.update_setting("download_dir", "  ")
-    c.update_setting("filename_pattern", "")
+    assert c.update_setting("filename_pattern", " {uploader} - {title} ") is None
     s = load_settings(env.paths.settings)
     assert (s.preset, s.audio_format, s.quality, s.add_to_timeline) == ("audio", "mp3", 720, True)
     assert (s.ytdlp_channel, s.best_codec) == ("nightly", "prores")
     assert s.check_updates_on_launch is False
-    assert s.download_dir is None and s.filename_pattern == "{title} [{id}]"
+    assert s.download_dir is None and s.filename_pattern == "{uploader} - {title}"
 
 
 def test_unknown_setting_rejected(env):
@@ -651,6 +663,9 @@ def test_repair_stops_jobs_then_reinstalls_everything(env):
     c.repair_tools()
     assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("shutdown")
     c.on_timer()
+    assert env.runners[0].jobs[0].state is JobState.CANCELLED
+    assert not env.view.cancel_enabled
+    assert env.view.status == "Finished · 0 done, 0 failed, 1 cancelled"
     assert env.installed == list(TOOLS)
     assert env.cleanups == [env.paths.tools_dir]
     assert env.view.ready is True
@@ -734,3 +749,50 @@ def test_unexpected_import_error_still_marks_job(env, monkeypatch):
     job = import_ready(c, env)
     c.on_timer()
     assert job.state is JobState.DONE
+
+
+def test_invalid_file_name_pattern_is_refused_and_not_saved(env):
+    c = env.started()
+    for bad in ("", "   ", "{title} {foo}", "{title", "title}", "{{id}}", "///"):
+        assert c.update_setting("filename_pattern", bad) is not None, bad
+    assert load_settings(env.paths.settings).filename_pattern == "{title} [{id}]"
+    assert c.settings.filename_pattern == "{title} [{id}]"
+
+
+def test_uninstall_refused_while_set_up_or_update_runs(env):
+    c = env.started()
+    c.tools.updating = True
+    assert c.uninstall(True, lambda: env.log.append("close_log")) is None
+    assert not {"shutdown", "close_log", "uninstall"} & set(env.log)
+    assert env.uninstall_calls == []
+    assert tools_flow.STATUS_BUSY_SETUP in env.view.status
+
+
+def test_cancel_uses_runner_cancel_pending(env):
+    c = env.started()
+    c.download(f"{URL} {URL2}", False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    c.cancel()
+    assert env.log.index("cancel_pending") < env.log.index("cancel_current")
+
+
+def test_repair_during_fetch_does_not_stick_on_fetching(env):
+    c = env.started()
+    c.fetch(URL)
+    assert env.view.status == "Fetching info…"
+    c.repair_tools()
+    c.on_timer()
+    assert env.runners[0].fetches[0].state is JobState.CANCELLED
+    assert env.view.status == "Ready"
+
+
+def test_stale_runner_replaced_during_fetch_says_cancelling_and_marks_rows(env, tmp_path):
+    c = env.started()
+    c.fetch(f"{URL} {URL2}")
+    c.update_setting("download_dir", str(tmp_path / "Media"))
+    c.download(URL, False, "", "")
+    assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("shutdown")
+    assert env.runners[0].fetches[0].state is JobState.CANCELLED
+    assert env.view.queue == [(URL, "Cancelled"), (URL2, "Cancelled")]
+    assert "Fetching" not in env.view.status
+    assert env.runners[-1].download_dir == tmp_path / "Media"

@@ -15,6 +15,7 @@ from pathlib import Path
 APP_NAME = "Resolve Fetch"  # keep in sync with rf_engine.config.APP_NAME
 APP_ID = "ResolveFetch"  # keep in sync with rf_engine.config.APP_ID
 INSTALL_ERROR = "Resolve Fetch isn't installed correctly. Please run the installer again."
+UNEXPECTED_ERROR = "Resolve Fetch hit an unexpected error. See the log folder for details."
 OUTSIDE_RESOLVE = (
     "Resolve Fetch runs inside DaVinci Resolve Studio. "
     "Open it from Workspace › Scripts › Resolve Fetch."
@@ -78,6 +79,18 @@ def show_message(fusion, bmd, text: str) -> None:
         print(text)
 
 
+def _report_failure() -> None:
+    """Log the current exception if the add-on's log is still open, else print it."""
+    import logging
+    import traceback
+
+    logger = logging.getLogger("resolve_fetch")
+    if logger.handlers:
+        logger.exception("%s stopped with an error", APP_NAME)
+    else:
+        traceback.print_exc()
+
+
 def main(resolve, fusion, bmd, script_path: str | None) -> bool:
     """Open the window; False (after telling the user why) if it can't."""
     if resolve is None or bmd is None:
@@ -97,7 +110,12 @@ def main(resolve, fusion, bmd, script_path: str | None) -> bool:
         print(f"{INSTALL_ERROR} ({exc})")
         show_message(fusion, bmd, INSTALL_ERROR)
         return False
-    main_window.run(resolve, fusion, bmd)
+    try:
+        main_window.run(resolve, fusion, bmd)
+    except Exception:  # noqa: BLE001 - tell the user instead of failing silently
+        _report_failure()
+        show_message(fusion, bmd, UNEXPECTED_ERROR)
+        return False
     return True
 
 

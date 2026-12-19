@@ -34,6 +34,7 @@ from rf_ui.view_model import (
     playlist_kind,
     size_hint,
     status_line,
+    validate_pattern,
 )
 
 log = logging.getLogger("resolve_fetch")
@@ -176,10 +177,8 @@ class WindowController:
         if not self._busy():
             return
         self._show_now(STATUS_CANCELLING)
-        for job in self._batch:
-            if job.state is JobState.QUEUED:
-                job.state = JobState.CANCELLED
         if self._runner is not None:
+            self._runner.cancel_pending()
             self._runner.cancel_current()
         self.render()
 
@@ -272,19 +271,23 @@ class WindowController:
         self.settings.add_to_timeline = bool(on)
         self.save_settings()
 
-    def update_setting(self, name: str, value) -> None:
-        """Settings dialog fields; saved immediately."""
+    def update_setting(self, name: str, value) -> str | None:
+        """Save a Settings dialog field; returns a problem (and saves nothing) if invalid."""
         if name not in _DIALOG_SETTINGS:
             raise KeyError(name)
         if name == "download_dir":
             value = str(value).strip() or None
         elif name == "filename_pattern":
-            value = str(value).strip() or Settings.filename_pattern
+            value = str(value).strip()
+            problem = validate_pattern(value)
+            if problem:
+                return problem
         setattr(self.settings, name, value)
         if name in ("download_dir", "filename_pattern"):
             self._runner_stale = True
         self.save_settings()
         self.update_size_hint()
+        return None
 
     def save_settings(self) -> None:
         try:
@@ -301,7 +304,7 @@ class WindowController:
 
     def ensure_runner(self):
         if self._runner is not None and self._runner_stale and not self._busy():
-            self._runner.shutdown()
+            self._shutdown_runner()
             self._runner = None
         if self._runner is None:
             folder = self.settings.download_dir
@@ -319,11 +322,13 @@ class WindowController:
         return any(j.state in _PENDING for j in self._batch)
 
     def _shutdown_runner(self) -> None:
+        """Stop the runner's processes; the preview's pending fetches end as cancelled."""
         if self._runner is None:
             return
-        if self._busy():
+        if self._busy() or self.preview.fetching:
             self._show_now(STATUS_CANCELLING)
         self._runner.shutdown()
+        self.preview.cancel()
 
     # --- help, close, uninstall ---------------------------------------------------------
 
@@ -331,18 +336,7 @@ class WindowController:
         self.bg.run(lambda: self.services.tool_versions(self.tool_paths), self._on_versions)
 
     def _on_versions(self, versions: dict[str, str]) -> None:
-        try:
-            resolve_version = f"{self.resolve.GetProductName()} {self.resolve.GetVersionString()}"
-        except Exception:  # noqa: BLE001
-            resolve_version = "unknown"
-        tail = diagnostics.log_tail(self.paths.logs_dir / diagnostics.LOG_NAME)
-        text = diagnostics.build_report(VERSION, resolve_version, versions, tail)
-        path = self.paths.logs_dir / diagnostics.DIAGNOSTICS_NAME
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-        except OSError:
-            log.warning("Couldn't write %s", path, exc_info=True)
+        text, path = diagnostics.save_report(self.resolve, VERSION, versions, self.paths.logs_dir)
         copied = self.view.copy_to_clipboard(text)
         self.notify((DIAGNOSTICS_COPIED if copied else DIAGNOSTICS_SAVED).format(path=path))
 
@@ -352,8 +346,15 @@ class WindowController:
         self._shutdown_runner()
         self.preview.close()
 
-    def uninstall(self, remove_data: bool, close_log: Callable[[], None]) -> str:
-        """Order matters: stop processes, release the log file, then remove files."""
+    def uninstall(self, remove_data: bool, close_log: Callable[[], None]) -> str | None:
+        """Order matters: stop processes, release the log file, then remove files.
+
+        Refused (None, nothing done) while tools are being installed or yt-dlp updates: the
+        worker could re-create app data, or hold yt-dlp open so removal fails part-way.
+        """
+        if self.tools.busy:
+            self.notify(STATUS_BUSY_SETUP)
+            return None
         self.close()
         close_log()
         try:
@@ -375,7 +376,7 @@ class WindowController:
 
     def render(self) -> None:
         text, progress = self._status()
-        if self._notice and not self.tools.busy:
+        if self._notice:
             text = f"{text}\n{self._notice}"
         self.view.set_status(text)
         self.view.set_progress(progress)

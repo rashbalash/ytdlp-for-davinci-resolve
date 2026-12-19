@@ -255,6 +255,13 @@ class JobRunner:
         if self._run is not None:
             self._stop(self._run)
 
+    def cancel_pending(self) -> list[Job]:
+        """Cancel every job still waiting to start; return the jobs that changed."""
+        pending = [j for j in self._jobs if j.state is JobState.QUEUED]
+        for job in pending:
+            job.state = JobState.CANCELLED
+        return pending
+
     def retry(self, job: Job) -> None:
         if job in self._jobs and job.state in (JobState.FAILED, JobState.CANCELLED):
             job.state = JobState.QUEUED

@@ -5,6 +5,8 @@ import logging
 import threading
 from pathlib import Path
 
+import pytest
+
 from rf_engine.config import ToolPaths
 from rf_engine.tools import ToolInstallError, ToolSpec
 from rf_ui import background, diagnostics
@@ -206,3 +208,13 @@ def test_build_report():
     text = diagnostics.build_report("0.1.0", "Studio 21", {"yt-dlp": "2026.1"}, "tail")
     assert text.startswith("Resolve Fetch 0.1.0\nResolve: Studio 21\nyt-dlp: 2026.1\nOS: ")
     assert text.endswith("--- last 200 log lines ---\ntail\n")
+
+
+def test_open_folder_on_mac_waits_for_open(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(diagnostics.sys, "platform", "darwin")
+    monkeypatch.setattr(diagnostics.subprocess, "run", lambda args, **kw: calls.append((args, kw)))
+    monkeypatch.setattr(diagnostics.subprocess, "Popen", lambda *a, **k: pytest.fail("Popen"))
+    diagnostics.open_folder(tmp_path / "logs")
+    assert calls[0][0] == ["open", str(tmp_path / "logs")] and calls[0][1]["timeout"] == 10
+    assert (tmp_path / "logs").is_dir()

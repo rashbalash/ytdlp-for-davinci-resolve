@@ -23,6 +23,7 @@ from rf_ui.view_model import (
 )
 
 FETCH_FAILED = "Couldn't read that link."
+CANCELLED = "Cancelled"
 
 
 class LinkPreview:
@@ -40,12 +41,14 @@ class LinkPreview:
 
     @property
     def fetching(self) -> bool:
-        return self._job is not None
+        job = self._job
+        return job is not None and job.state in (JobState.QUEUED, JobState.FETCHING)
 
     def single_info(self) -> VideoInfo | None:
         return self.infos.get(self.links[0]) if len(self.links) == 1 else None
 
     def start(self, urls: list[str]) -> None:
+        self.host.ensure_runner()  # may replace a stale runner (which calls cancel()) first
         view = self.host.view
         self.links, self.infos, self.errors = list(urls), {}, {}
         self._queue = list(urls)
@@ -96,6 +99,14 @@ class LinkPreview:
     def _on_thumbnail(self, info: VideoInfo, path: Path | None) -> None:
         if self.single_info() is info:  # ignore results for an older fetch
             self.host.view.set_thumbnail(path)
+
+    def cancel(self) -> None:
+        """The runner was shut down: the current and waiting fetches will not complete."""
+        if self._job is not None:
+            for url in [self._job.spec.url, *self._queue]:
+                self.errors.setdefault(url, CANCELLED)
+        self._job = None
+        self._queue = []
 
     def status(self) -> str:
         n, left = len(self.links), len(self._queue)

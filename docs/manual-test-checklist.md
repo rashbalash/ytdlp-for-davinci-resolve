@@ -53,9 +53,13 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
       are cancelled, and no partial files remain in the download folder (`.partial`).
 - [ ] **Close the window mid-download:** the window closes within a few seconds; Task Manager
       / Activity Monitor shows no leftover yt-dlp, ffmpeg or deno processes; no partial files.
+      Exception: a yt-dlp self-update (`yt-dlp --update-to …`, from launch or Update yt-dlp)
+      that is already running is allowed to finish in the background; it is intentionally not
+      killed, so the yt-dlp binary is never left half-replaced.
 - [ ] **Update yt-dlp:** the button shows "Updating yt-dlp…" then yt-dlp's result line; it is
       refused with a message while a download runs. On launch the check runs at most once per
-      day (Settings › Check for yt-dlp updates on launch); "Update available" appears only when
+      day (Settings › Check for yt-dlp updates on launch); Settings › Uninstall… is refused with
+      a message while set-up or a yt-dlp update runs; "Update available" appears only when
       a newer add-on release exists and opens the release page.
 - [ ] **Repair:** Settings › Repair tools during a download cancels it, reinstalls all four tools
       with progress, and returns to "Ready".
@@ -64,6 +68,9 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
       `logs/diagnostics.txt`. Help › Open log folder opens the folder with `resolve-fetch.log`.
 - [ ] **Settings:** every field (download folder + Browse…, file name pattern, update check,
       yt-dlp channel, Best quality format) is remembered after closing and reopening the window.
+      The folder and file-name fields save when you leave the field or close Settings (not per
+      keystroke); an invalid pattern such as `{title} {foo}` shows an inline message and the
+      previous pattern stays in use.
       About shows version, licence, credits and the disclaimer.
 - [ ] **Uninstall:** Settings › Uninstall… → confirm (without, then on a second install with
       "Also remove downloaded tools and settings") → the menu entry and app folder are gone after
@@ -89,6 +96,9 @@ These follow Resolve's UIManager conventions but could not be exercised automati
 - [ ] `fusion.RequestDir` opens a folder picker from Settings › Browse….
 - [ ] `Label.Repaint()` shows "Cancelling…" before the window waits for processes to stop.
 - [ ] `IsActiveWindow()` refreshes the bin tree when switching back to the window.
+- [ ] LineEdit `EditingFinished` fires when leaving the Settings folder / file-name fields.
+- [ ] An unexpected error in the window shows "Resolve Fetch hit an unexpected error. See the
+      log folder for details." and the traceback is in `resolve-fetch.log`.
 
 ## Pending owner verification
 

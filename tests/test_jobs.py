@@ -656,3 +656,16 @@ def test_index_tolerates_corrupt_file(tmp_path, content):
     path = tmp_path / "downloads.json"
     path.write_text(content, encoding="latin-1")
     assert DownloadIndex.load(path).lookup("k") is None
+
+
+def test_cancel_pending_cancels_only_queued_jobs(tmp_path):
+    r = runner(tmp_path)
+    running = r.add(video_spec)
+    later = r.add(video_spec, info_for(id="later"))
+    advance_until(r, running, JobState.DOWNLOADING)
+    assert r.cancel_pending() == [later]
+    assert later.state is JobState.CANCELLED and running.state is JobState.DOWNLOADING
+    assert r.cancel_pending() == []
+    run_until_settled(r)
+    assert later.state is JobState.CANCELLED  # never started
+    assert len(r.fakes.of("download")) == 1

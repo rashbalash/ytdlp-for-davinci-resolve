@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import weakref
 from urllib.parse import parse_qs, urlsplit
 
 from rf_engine import config
 from rf_engine.convert import estimate_for_quality
+from rf_engine.filenames import sanitize
 from rf_engine.jobs import Job, JobState
 from rf_engine.media import VideoInfo
 from rf_engine.presets import Preset
@@ -17,6 +19,12 @@ PLAYLIST_ONLY_MESSAGE = (
     "Playlist pages aren't supported yet. Open one video and copy its link instead."
 )
 DEFAULT_QUALITIES = [1080, 720, 480, 360]
+
+PATTERN_ERROR = (
+    "File names can only use {title}, {id}, {uploader} and {date} (plus your own text), "
+    "and must not be empty."
+)
+_PATTERN_FIELD = re.compile(r"\{(?:title|id|uploader|date)\}")
 
 DISCLAIMER = (
     "Not affiliated with Blackmagic Design or YouTube. Only download content you own or have "
@@ -80,6 +88,18 @@ def playlist_kind(url: str) -> str | None:
         return "playlist"
     if "list" in query:
         return "video"
+    return None
+
+
+def validate_pattern(pattern: str) -> str | None:
+    """PATTERN_ERROR unless pattern uses only known placeholders and renders to a name."""
+    text = pattern.strip()
+    literal = _PATTERN_FIELD.sub("", text)
+    if not text or "{" in literal or "}" in literal:
+        return PATTERN_ERROR
+    sample = _PATTERN_FIELD.sub("x", text)
+    if sanitize(sample) == "download" and sample.strip().lower() != "download":
+        return PATTERN_ERROR  # sanitising leaves nothing (e.g. only slashes or dots)
     return None
 
 

@@ -22,6 +22,7 @@ LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
 TAIL_LINES = 200
 _VERSION_TIMEOUT = 15
+_OPEN_TIMEOUT = 10
 _CREATE_NO_WINDOW = 0x08000000
 
 
@@ -105,13 +106,35 @@ def build_report(
     return "\n".join(lines) + "\n"
 
 
+def save_report(resolve, addon_version: str, versions: dict[str, str],
+                logs_dir: Path) -> tuple[str, Path]:
+    """Build the report (UI thread: asks Resolve its version) and write diagnostics.txt."""
+    try:
+        resolve_version = f"{resolve.GetProductName()} {resolve.GetVersionString()}"
+    except Exception:  # noqa: BLE001
+        resolve_version = "unknown"
+    text = build_report(addon_version, resolve_version, versions,
+                        log_tail(logs_dir / LOG_NAME))
+    path = logs_dir / DIAGNOSTICS_NAME
+    try:
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError:
+        logging.getLogger(LOGGER_NAME).warning("Couldn't write %s", path, exc_info=True)
+    return text, path
+
+
 def open_folder(path: Path) -> None:
     """Show a folder in Explorer/Finder (created first if needed)."""
     path.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
         os.startfile(str(path))  # noqa: S606 - opens Explorer on a folder we own
-    else:
-        subprocess.Popen(["open", str(path)], stdin=subprocess.DEVNULL)
+        return
+    try:  # `open` hands the folder to Finder and exits at once; wait so it is reaped
+        subprocess.run(["open", str(path)], stdin=subprocess.DEVNULL, check=False,
+                       timeout=_OPEN_TIMEOUT)
+    except subprocess.SubprocessError as exc:
+        raise OSError(f"open failed: {exc}") from exc
 
 
 def open_link(url: str) -> None:

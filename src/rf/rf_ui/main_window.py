@@ -222,7 +222,23 @@ def run(resolve, fusion, bmd) -> None:
     if _already_open(ui):
         return
     paths = AppPaths.default()
-    handler = diagnostics.setup_logging(paths.logs_dir)
+    log_state = {"handler": diagnostics.setup_logging(paths.logs_dir)}
+    try:
+        _run_window(resolve, fusion, bmd, ui, paths, log_state)
+    except Exception:
+        log.exception("%s stopped with an error", APP_NAME)
+        raise
+    finally:
+        _close_log(log_state)  # always release the log file
+
+
+def _close_log(log_state: dict) -> None:
+    if log_state["handler"] is not None:
+        diagnostics.teardown_logging(log_state["handler"])
+        log_state["handler"] = None
+
+
+def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> None:
     log.info("%s window opened", APP_NAME)
     disp = bmd.UIDispatcher(ui)
     win = disp.AddWindow(
@@ -237,13 +253,11 @@ def run(resolve, fusion, bmd) -> None:
     view = UIView(ui, fusion, items)
     ctl = WindowController(view, resolve, paths)
     dialogs = Dialogs(ui, disp)
-    state = {"closed": False, "active": False, "last_tick": 0.0, "log": handler}
+    state = {"closed": False, "active": False, "last_tick": 0.0}
     timer = ui.Timer({"ID": TIMER_ID, "Interval": TICK_MS})
 
     def close_log() -> None:
-        if state["log"] is not None:
-            diagnostics.teardown_logging(state["log"])
-            state["log"] = None
+        _close_log(log_state)
 
     def finish() -> None:
         if state["closed"]:
@@ -265,10 +279,12 @@ def run(resolve, fusion, bmd) -> None:
             dialogs.message(APP_NAME, f"Couldn't open {paths.logs_dir}: {exc}")
 
     def uninstall_confirmed(remove_data: bool) -> None:
-        settings.hide()
-        timer.Stop()
         message = ctl.uninstall(remove_data, close_log)
+        if message is None:  # refused (set-up or update running); the status line says why
+            return
         state["closed"] = True
+        timer.Stop()
+        settings.hide()
         dialogs.hide_all()
         win.Hide()
         dialogs.message(APP_NAME, message, on_close=disp.ExitLoop)

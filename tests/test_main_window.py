@@ -41,6 +41,12 @@ class Runner:
     def cancel_current(self):
         pass
 
+    def cancel_pending(self):
+        pending = [j for j in self.jobs if j.state is JobState.QUEUED]
+        for job in pending:
+            job.state = JobState.CANCELLED
+        return pending
+
     def mark_imported(self, job):
         job.state = JobState.DONE
 
@@ -157,8 +163,15 @@ def test_settings_dialog_saves_and_help_copies_diagnostics(app):
         assert s_items["Channel"].combo_items == ["Stable", "Nightly"]
         s_items["Channel"].CurrentIndex = 1
         settings.On.fire("Channel", "CurrentIndexChanged")
-        settings.On.fire("Browse", "Clicked")
-        settings.On.fire("DownloadDir", "TextChanged")
+        settings.On.fire("Browse", "Clicked")  # picker result is saved straight away
+        s_items["Pattern"].Text = "{title} {nope}"
+        settings.On.fire("Pattern", "EditingFinished")
+        assert s_items["PatternError"].Hidden is False
+        assert "{title}, {id}, {uploader} and {date}" in s_items["PatternError"].Text
+        assert load_settings(app["paths"].settings).filename_pattern == "{title} [{id}]"
+        s_items["Pattern"].Text = "{uploader} - {title}"
+        settings.On.fire("Pattern", "EditingFinished")
+        assert s_items["PatternError"].Hidden is True
         win.On.fire("Help", "Clicked")
         help_win = disp.windows[-1]
         help_win.On.fire("Diagnostics", "Clicked")
@@ -173,6 +186,67 @@ def test_settings_dialog_saves_and_help_copies_diagnostics(app):
     run_window(app, script)
     saved = load_settings(app["paths"].settings)
     assert saved.ytdlp_channel == "nightly" and saved.download_dir == "C:/Chosen"
+    assert saved.filename_pattern == "{uploader} - {title}"
+
+
+def test_typing_in_settings_saves_only_when_editing_finishes(app):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        s_items = settings.GetItems()
+        assert not hasattr(settings.On["DownloadDir"], "TextChanged")
+        s_items["DownloadDir"].Text = "D:/Media"
+        assert load_settings(app["paths"].settings).download_dir is None
+        settings.On.fire("Close", "Clicked")  # closing the dialog commits the field
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+    assert load_settings(app["paths"].settings).download_dir == "D:/Media"
+
+
+def test_uninstall_refused_while_updating_keeps_window_running(app):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        controller_mod.Services().uninstall = lambda remove_data: pytest.fail("removed")
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        settings.On.fire("Uninstall", "Clicked")
+        confirm = disp.windows[-1]
+        ctl = seen_ctl[0]
+        ctl.tools.updating = True
+        confirm.On.fire("Uninstall", "Clicked")
+        assert "Wait for the current update" in items["Status"].Text
+        assert not disp.exited
+        ctl.tools.updating = False
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    seen_ctl = []
+    real = main_window.WindowController
+
+    def capture(*args, **kwargs):
+        seen_ctl.append(real(*args, **kwargs))
+        return seen_ctl[-1]
+
+    import unittest.mock as mock
+
+    with mock.patch.object(main_window, "WindowController", capture):
+        seen = run_window(app, script)
+    assert seen["disp"].exited
+
+
+def test_log_file_released_when_window_start_fails(app, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("start-up bug")
+
+    monkeypatch.setattr(main_window, "WindowController", broken)
+    with pytest.raises(RuntimeError):
+        run_window(app, lambda *a: None)
+    logger = logging.getLogger("resolve_fetch")
+    assert not [h for h in logger.handlers if getattr(h, "baseFilename", "").startswith(
+        str(app["paths"].logs_dir))]
+    text = (app["paths"].logs_dir / "resolve-fetch.log").read_text(encoding="utf-8")
+    assert "start-up bug" in text
 
 
 def test_uninstall_flow_closes_log_before_removing(app, monkeypatch):
@@ -291,3 +365,36 @@ def test_dev_install_copies_installed_layout(tmp_path):
     assert (lib / "assets" / "placeholder.png").is_file()
     assert (lib / "NOTICE").is_file() and not (lib / "stale").exists()
     assert not list(lib.rglob("__pycache__"))
+
+
+def test_entry_reports_unexpected_errors_from_the_window(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    entry = load_entry()
+    monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+
+    def boom(*args):
+        raise RuntimeError("window bug")
+
+    monkeypatch.setattr(main_window, "run", boom)
+    shown = []
+
+    def script(disp):
+        win = disp.windows[0]
+        shown.append(next(w.Text for w in win.walk() if w.kind == "Label"))
+        win.On.fire("OK", "Clicked")
+
+    ok = entry.main(object(), FakeFusion(), FakeBmd(script), str(ROOT / "src" / "Resolve Fetch.py"))
+    assert ok is False
+    assert shown == ["Resolve Fetch hit an unexpected error. See the log folder for details."]
+
+
+def test_entry_unexpected_error_outside_uimanager_prints(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    entry = load_entry()
+    monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(main_window, "run", lambda *a: 1 / 0)
+    assert entry.main(object(), object(), object(), str(ROOT / "src" / "Resolve Fetch.py")) is False
+    out = capsys.readouterr()
+    assert "unexpected error" in out.out and "ZeroDivisionError" in out.err

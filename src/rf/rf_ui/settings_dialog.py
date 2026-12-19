@@ -50,7 +50,23 @@ class SettingsDialog:
 
     def hide(self) -> None:
         if self._win is not None:
+            self._commit_text()
             self._win.Hide()
+
+    def _commit_text(self, ev=None) -> None:
+        """Save the folder and file-name fields when editing finishes (not per keystroke)."""
+        if self._muted or self._win is None:
+            return
+        s, items = self.controller.settings, self._items
+        folder = items["DownloadDir"].Text.strip()
+        if folder != (s.download_dir or ""):
+            self.controller.update_setting("download_dir", folder)
+        pattern = items["Pattern"].Text.strip()
+        problem = None
+        if pattern != s.filename_pattern:
+            problem = self.controller.update_setting("filename_pattern", pattern)
+        items["PatternError"].Text = problem or ""
+        items["PatternError"].Hidden = problem is None
 
     def _build(self) -> None:
         ui = self.ui
@@ -61,6 +77,8 @@ class SettingsDialog:
                  ui.Button({"ID": "Browse", "Text": "Browse…"})),
             _row(ui, "File name", ui.LineEdit({"ID": "Pattern"})),
             _row(ui, "", ui.Label({"Text": PATTERN_HINT, "WordWrap": True})),
+            _row(ui, "", ui.Label({"ID": "PatternError", "Text": "", "WordWrap": True,
+                                   "Hidden": True})),
             _row(ui, "", ui.CheckBox({"ID": "CheckUpdates",
                                       "Text": "Check for yt-dlp updates on launch"})),
             _row(ui, "yt-dlp channel", ui.ComboBox({"ID": "Channel"})),
@@ -95,9 +113,8 @@ class SettingsDialog:
                     self.controller.update_setting(name, read())
             return handler
 
-        win.On["DownloadDir"].TextChanged = setting("download_dir",
-                                                    lambda: items["DownloadDir"].Text)
-        win.On["Pattern"].TextChanged = setting("filename_pattern", lambda: items["Pattern"].Text)
+        win.On["DownloadDir"].EditingFinished = self._commit_text
+        win.On["Pattern"].EditingFinished = self._commit_text
         win.On["CheckUpdates"].Clicked = setting("check_updates_on_launch",
                                                  lambda: bool(items["CheckUpdates"].Checked))
         win.On["Channel"].CurrentIndexChanged = setting(
@@ -120,6 +137,7 @@ class SettingsDialog:
             items["DownloadDir"].Text = s.download_dir or ""
             items["DownloadDir"].PlaceholderText = str(self.controller.paths.default_download_dir)
             items["Pattern"].Text = s.filename_pattern
+            items["PatternError"].Hidden = True
             items["CheckUpdates"].Checked = bool(s.check_updates_on_launch)
             items["Channel"].CurrentIndex = _index(CHANNELS, s.ytdlp_channel, "stable")
             items["Codec"].CurrentIndex = _index(CODECS, s.best_codec, default_best_codec())
@@ -135,4 +153,5 @@ class SettingsDialog:
             log.warning("Folder picker failed", exc_info=True)
             return
         if chosen:
-            self._items["DownloadDir"].Text = str(chosen)  # TextChanged saves it
+            self._items["DownloadDir"].Text = str(chosen)
+            self._commit_text()

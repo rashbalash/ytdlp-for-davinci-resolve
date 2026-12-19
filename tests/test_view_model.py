@@ -196,3 +196,12 @@ def test_about_text_has_version_licence_credits_and_disclaimer():
         "have permission to use; respect copyright and the platform's terms."
     ) in text
     assert f"https://github.com/{config.GITHUB_REPO}" in text
+
+
+def test_validate_pattern():
+    from rf_ui.view_model import PATTERN_ERROR, validate_pattern
+
+    for good in ("{title} [{id}]", "{uploader} - {title}", "{date} {title}", "clip", "{id}"):
+        assert validate_pattern(good) is None, good
+    for bad in ("", "  ", "{foo}", "{title", "id}", "{{title}}", "{Title}", "///", "..."):
+        assert validate_pattern(bad) == PATTERN_ERROR, bad
