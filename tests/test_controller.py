@@ -509,6 +509,19 @@ def test_every_setting_change_is_saved(env):
     assert s.download_dir is None and s.filename_pattern == "{uploader} - {title}"
 
 
+def test_download_folder_expands_home_and_refuses_relative_paths(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    c = env.started()
+    assert c.update_setting("download_dir", "~/Media") is None
+    assert c.settings.download_dir == str(tmp_path / "Media")
+    for bad in ("Media", "./Media", "../x"):
+        assert c.update_setting("download_dir", bad) == ctl_mod.FOLDER_ERROR, bad
+    assert load_settings(env.paths.settings).download_dir == str(tmp_path / "Media")
+    assert c.update_setting("download_dir", "   ") is None
+    assert c.settings.download_dir is None
+
+
 def test_unknown_setting_rejected(env):
     c = env.started()
     with pytest.raises(KeyError):

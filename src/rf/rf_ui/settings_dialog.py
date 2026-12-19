@@ -59,8 +59,11 @@ class SettingsDialog:
             return
         s, items = self.controller.settings, self._items
         folder = items["DownloadDir"].Text.strip()
+        folder_problem = None
         if folder != (s.download_dir or ""):
-            self.controller.update_setting("download_dir", folder)
+            folder_problem = self.controller.update_setting("download_dir", folder)
+        items["FolderError"].Text = folder_problem or ""
+        items["FolderError"].Hidden = folder_problem is None
         pattern = items["Pattern"].Text.strip()
         problem = None
         if pattern != s.filename_pattern:
@@ -75,6 +78,8 @@ class SettingsDialog:
             _row(ui, "Download folder",
                  ui.LineEdit({"ID": "DownloadDir"}),
                  ui.Button({"ID": "Browse", "Text": "Browse…"})),
+            _row(ui, "", ui.Label({"ID": "FolderError", "Text": "", "WordWrap": True,
+                                   "Hidden": True})),
             _row(ui, "File name", ui.LineEdit({"ID": "Pattern"})),
             _row(ui, "", ui.Label({"Text": PATTERN_HINT, "WordWrap": True})),
             _row(ui, "", ui.Label({"ID": "PatternError", "Text": "", "WordWrap": True,
@@ -138,6 +143,7 @@ class SettingsDialog:
             items["DownloadDir"].PlaceholderText = str(self.controller.paths.default_download_dir)
             items["Pattern"].Text = s.filename_pattern
             items["PatternError"].Hidden = True
+            items["FolderError"].Hidden = True
             items["CheckUpdates"].Checked = bool(s.check_updates_on_launch)
             items["Channel"].CurrentIndex = _index(CHANNELS, s.ytdlp_channel, "stable")
             items["Codec"].CurrentIndex = _index(CODECS, s.best_codec, default_best_codec())

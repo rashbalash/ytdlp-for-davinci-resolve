@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
-from fake_uimanager import FakeBmd, FakeFusion
+from fake_uimanager import CHOSEN_DIR, FakeBmd, FakeFusion
 from fakes import FakeFolder, FakeMediaPool, FakeProject, FakeResolve, FakeTimeline
 from rf_engine.config import APP_NAME
 from rf_engine.jobs import Job, JobState
@@ -20,6 +21,7 @@ from rf_ui.services import AppPaths, Services
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://www.youtube.com/watch?v=abc"
+MEDIA_DIR = os.path.abspath(os.sep + "Media")  # absolute on Windows and POSIX
 
 
 class Runner:
@@ -256,7 +258,7 @@ def test_settings_dialog_saves_and_help_copies_diagnostics(app):
 
     run_window(app, script)
     saved = load_settings(app["paths"].settings)
-    assert saved.ytdlp_channel == "nightly" and saved.download_dir == "C:/Chosen"
+    assert saved.ytdlp_channel == "nightly" and saved.download_dir == CHOSEN_DIR
     assert saved.filename_pattern == "{uploader} - {title}"
 
 
@@ -267,13 +269,36 @@ def test_typing_in_settings_saves_only_when_editing_finishes(app):
         settings = disp.windows[-1]
         s_items = settings.GetItems()
         assert not hasattr(settings.On["DownloadDir"], "TextChanged")
-        s_items["DownloadDir"].Text = "D:/Media"
+        s_items["DownloadDir"].Text = MEDIA_DIR
         assert load_settings(app["paths"].settings).download_dir is None
         settings.On.fire("Close", "Clicked")  # closing the dialog commits the field
         win.On.fire(main_window.WINDOW_ID, "Close")
 
     run_window(app, script)
-    assert load_settings(app["paths"].settings).download_dir == "D:/Media"
+    assert load_settings(app["paths"].settings).download_dir == MEDIA_DIR
+
+
+def test_relative_download_folder_is_refused_inline(app):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        s_items = settings.GetItems()
+        assert s_items["FolderError"].Hidden is True
+        s_items["DownloadDir"].Text = MEDIA_DIR
+        settings.On.fire("DownloadDir", "EditingFinished")
+        s_items["DownloadDir"].Text = "relative/folder"
+        settings.On.fire("DownloadDir", "EditingFinished")
+        assert s_items["FolderError"].Hidden is False
+        assert s_items["FolderError"].Text == controller_mod.FOLDER_ERROR
+        assert load_settings(app["paths"].settings).download_dir == MEDIA_DIR
+        s_items["DownloadDir"].Text = ""
+        settings.On.fire("DownloadDir", "EditingFinished")
+        assert s_items["FolderError"].Hidden is True
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+    assert load_settings(app["paths"].settings).download_dir is None
 
 
 def test_uninstall_refused_while_updating_keeps_window_running(app):

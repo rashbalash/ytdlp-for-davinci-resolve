@@ -5,6 +5,10 @@ Only mimics what the rf_ui windows use; it does not check layout or styling.
 
 from __future__ import annotations
 
+import os
+
+CHOSEN_DIR = os.path.abspath(os.sep + "Chosen")  # absolute on Windows and POSIX
+
 _DEFAULTS = {"Text": "", "Checked": False, "CurrentIndex": 0, "Hidden": False,
              "Enabled": True, "ToolTip": "", "PlaceholderText": ""}
 
@@ -158,4 +162,4 @@ class FakeFusion:
 
     def RequestDir(self, path: str) -> str:
         self.dirs.append(path)
-        return "C:/Chosen"
+        return CHOSEN_DIR

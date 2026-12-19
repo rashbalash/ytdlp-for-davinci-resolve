@@ -7,6 +7,7 @@ Background workers, whose results come back through on_timer().
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from collections.abc import Callable
 from datetime import date
@@ -55,6 +56,7 @@ UNINSTALLER_STARTED = (
     "Restart DaVinci Resolve to update the Scripts menu."
 )
 UNINSTALL_FAILED = "Couldn't remove everything: {error}. Close Resolve and try again."
+FOLDER_ERROR = "Use a full folder path (or choose one with Browse…)."
 DIAGNOSTICS_COPIED = "Diagnostics copied to the clipboard (also saved to {path})."
 DIAGNOSTICS_SAVED = "Diagnostics saved to {path}."
 
@@ -343,6 +345,11 @@ class WindowController:
             raise KeyError(name)
         if name == "download_dir":
             value = str(value).strip() or None
+            if value is not None:
+                folder = Path(os.path.expanduser(value))
+                if not folder.is_absolute():
+                    return FOLDER_ERROR
+                value = str(folder)
         elif name == "filename_pattern":
             value = str(value).strip()
             problem = validate_pattern(value)
