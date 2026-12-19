@@ -11,9 +11,8 @@ import zipfile
 from pathlib import Path
 
 from mac_pkg_info import SCRIPTS_UTILITY_LOCATION, entry_dest_name
-from product_info import ROOT, product_info
+from product_info import ROOT, SOURCE_ENTRY, product_info
 
-SOURCE_ENTRY = "Resolve Fetch.py"
 LICENCE_FILES = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")
 
 

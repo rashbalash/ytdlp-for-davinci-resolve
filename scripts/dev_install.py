@@ -14,8 +14,8 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ENTRY = "Resolve Fetch.py"  # file name in the repo; installed as "<APP_NAME>.py"
+from product_info import ROOT, SOURCE_ENTRY
+
 LICENCE_FILES = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")
 
 

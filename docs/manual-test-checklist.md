@@ -149,6 +149,11 @@ Owner setup (once): in GitHub › Settings › Secrets and variables › Actions
 `MACOS_INSTALLER_CERT_PASSWORD`, `APPLE_API_KEY_P8_BASE64` (App Store Connect API key, base64),
 `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_TEAM_ID`. Replace the `GITHUB_REPO` and `AUTHOR`
 placeholders in `config.py` first (the pkg identifiers use the GitHub owner).
+The `macos` job uses `environment: release`: create that environment (Settings › Environments),
+store the secrets there, add required reviewers and limit it to `v*` tags so only approved tag
+builds can read the signing secrets. The workflow imports Apple's Developer ID G2 intermediate
+itself, so the .p12 need not include it. Tags must be `v<config.VERSION>` or
+`v<config.VERSION>-<suffix>`; the `check` job fails otherwise (and runs ruff + pytest).
 
 - [ ] On a Mac, unsigned: `bash installer/macos/build_pkg.sh` → `dist/<AppId>-<version>.pkg`;
       `pkgutil --payload-files` on each component (`pkgutil --expand dist/*.pkg /tmp/x`) lists the
@@ -160,11 +165,16 @@ placeholders in `config.py` first (the pkg identifiers use the GitHub owner).
       `SCRIPTS_UTILITY_LOCATION` / `install_locations` in `scripts/mac_pkg_info.py` (try the path
       without the leading slash) and update its test.
 - [ ] Push the branch: both CI matrix jobs (windows-latest, macos-latest) are green.
-- [ ] Push a test tag `v0.1.0-rc1`: the release (pre-release) has the `.exe`, the notarised `.pkg`
-      and the manual zip; the macOS job's `spctl` step passes.
-- [ ] `spctl -a -vv -t install <AppId>-0.1.0-rc1.pkg` → `accepted, source=Notarized Developer ID`;
+- [ ] Push a test tag `v0.1.0-rc1` (with `config.VERSION` = 0.1.0): the release is marked
+      pre-release and has the `.exe`, the notarised `.pkg` and the manual zip. Asset names come
+      from `config.VERSION`, not the tag (`<AppId>-Setup-0.1.0.exe`, `<AppId>-0.1.0.pkg`,
+      `<AppId>-manual-0.1.0.zip`); the macOS job's `spctl` step passes. A tag such as `v0.2.0`
+      fails the `check` job.
+- [ ] `spctl -a -vv -t install <AppId>-0.1.0.pkg` → `accepted, source=Notarized Developer ID`;
       `xcrun stapler validate` succeeds on the pkg.
 - [ ] Clean Mac (Apple Silicon; Intel if available): double-click installs with no Gatekeeper prompt
       and no admin password; menu item appears after restarting Resolve; run the install, set-up,
       Best quality (ProRes) and uninstall checks above; downloaded tools run without prompts.
+- [ ] A rejected notarisation (e.g. temporarily unsigned binary) makes `build_pkg.sh` print the
+      `notarytool log` and exit 1.
 - [ ] Manual zip: `INSTALL.txt` paths are correct on Windows and macOS (copy by hand and run).

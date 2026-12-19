@@ -4,7 +4,7 @@
     <title>@TITLE@</title>
     <!-- Per-user install into the home folder: no admin password. -->
     <domains enable_localSystem="false" enable_currentUserHome="true" enable_anywhere="false"/>
-    <options customize="never" require-scenarios="false"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
     <choices-outline>
         <line choice="default">
             <line choice="script"/>

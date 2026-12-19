@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from rf_engine import config, uninstall
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +34,41 @@ def test_product_info_matches_config():
         "version": config.VERSION,
         "github_repo": config.GITHUB_REPO,
         "author": config.AUTHOR,
+        "source_entry": "Resolve Fetch.py",
     }
+
+
+@pytest.mark.parametrize(
+    ("tag", "ok"),
+    [
+        ("v0.1.0", True),
+        ("v0.1.0-rc1", True),
+        ("v0.1.0-beta.2", True),
+        ("v0.2.0", False),
+        ("v0.1.0.1", False),
+        ("0.1.0", False),
+        ("v0.1.0-", False),
+        ("v0.1.0rc1", False),
+        ("vx", False),
+        ("", False),
+        ("refs/tags/v0.1.0", False),
+    ],
+)
+def test_tag_matches_version(tag, ok):
+    assert product_info.tag_matches_version(tag, "0.1.0") is ok
+
+
+def test_check_tag_cli_exit_codes():
+    def run(tag):
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "product_info.py"), "--check-tag", tag],
+            capture_output=True,
+            text=True,
+        ).returncode
+
+    assert run(f"v{config.VERSION}") == 0
+    assert run(f"v{config.VERSION}-rc1") == 0
+    assert run("v99.0.0") == 1
 
 
 def test_product_info_cli_prints_json():
@@ -155,14 +191,34 @@ def test_install_locations():
     assert loc["script"].startswith("/Library/Application Support/Blackmagic Design/")
 
 
-def test_entry_dest_name_matches_dev_install_and_uninstall():
+def test_pkg_install_locations_resolve_to_runtime_dirs_on_mac(tmp_path, monkeypatch):
+    """In the home domain the Installer roots these under ~; they must equal what the code reads."""
+    monkeypatch.setattr(config, "_is_windows", lambda: False)
+    monkeypatch.setattr(config, "_is_mac", lambda: True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    loc = mac.install_locations(product_info.product_info())
+    assert tmp_path / loc["script"].lstrip("/") == config.scripts_utility_dir()
+    assert tmp_path / loc["app"].lstrip("/") == config.app_lib_dir()
+
+
+def test_entry_dest_name_agrees_across_tools():
     real = product_info.product_info()
-    assert mac.entry_dest_name(real) == uninstall.ENTRY_SCRIPT
+    dev_install = _load("dev_install")
+    assert mac.entry_dest_name(real) == uninstall.ENTRY_SCRIPT == dev_install.entry_dest_name()
+
+
+def test_iss_entry_source_basename_matches_product_info():
+    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    rel = re.search(r'#define EntrySource "(.*)"', text).group(1)
+    assert rel.split("\\")[-1] == product_info.product_info()["source_entry"]
+    assert (ROOT / "src" / product_info.SOURCE_ENTRY).is_file()
 
 
 def test_distribution_rendering():
     template = (ROOT / "installer" / "macos" / "distribution.xml").read_text(encoding="utf-8")
     assert '<domains enable_localSystem="false" enable_currentUserHome="true"' in template
+    assert '<options customize="never" require-scripts="false"' in template
+    assert 'hostArchitectures="arm64,x86_64"' in template
     assert 'enable_anywhere="false"' in template
     info = {**INFO, "app_name": 'Foo & "Bar"'}
     text = mac.render_distribution(info, template)
@@ -194,7 +250,9 @@ def test_build_pkg_script_has_no_hardcoded_product():
     text = (ROOT / "installer" / "macos" / "build_pkg.sh").read_text(encoding="utf-8")
     assert "set -euo pipefail" in text
     assert "trap" in text
-    assert config.APP_ID not in text.replace("Resolve Fetch.py", "")
+    assert config.APP_ID not in text
+    assert "Resolve Fetch" not in text
+    assert "notarytool log" in text and "--timestamp" in text
 
 
 def test_manual_zip_contents(tmp_path):

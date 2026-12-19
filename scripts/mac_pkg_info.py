@@ -86,6 +86,7 @@ def pkg_values(info: dict[str, str]) -> dict[str, str]:
         "app_pkg_file": APP_PKG_FILE,
         "version": info["version"],
         "app_id": info["app_id"],
+        "source_entry": info["source_entry"],
     }
 
 
