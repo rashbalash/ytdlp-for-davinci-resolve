@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
+from rf_engine import process
 from rf_engine.process import ManagedProcess
 
 
@@ -243,3 +244,93 @@ def test_cancel_kills_child_ignoring_sigterm():
     finally:
         if p.pid is not None:
             force_kill(p.pid)
+
+
+# --- Windows Job Object: the child tree dies with its handle (and with Resolve) ---------
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Objects")
+
+
+def _tree(tmp_path):
+    """Start a child that starts a grandchild; (process, grandchild pid)."""
+    pidfile = tmp_path / "grandchild.pid"
+    code = (
+        "import subprocess,sys,time;"
+        "g=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
+        f"open({str(pidfile)!r},'w').write(str(g.pid));"
+        "time.sleep(60)"
+    )
+    p = ManagedProcess([sys.executable, "-c", code])
+    p.start()
+    wait_until(lambda: pidfile.exists() and pidfile.read_text().strip())
+    return p, int(pidfile.read_text())
+
+
+@windows_only
+def test_closing_the_job_handle_kills_child_and_grandchild(tmp_path):
+    p, gpid = _tree(tmp_path)
+    try:
+        assert p.contained and pid_alive(p.pid) and pid_alive(gpid)
+        p._close_job()
+        wait_until(lambda: not pid_alive(p.pid) and not pid_alive(gpid))
+        assert not p.contained
+        wait_until(lambda: p.poll() is not None)
+    finally:
+        force_kill(p.pid)
+        force_kill(gpid)
+
+
+@windows_only
+def test_cancel_uses_the_job_without_taskkill(tmp_path, monkeypatch):
+    p, gpid = _tree(tmp_path)
+
+    def no_taskkill(*args, **kwargs):
+        raise AssertionError("taskkill should not be needed")
+
+    monkeypatch.setattr(process.subprocess, "run", no_taskkill)
+    try:
+        p.cancel()
+        wait_until(lambda: not pid_alive(p.pid) and not pid_alive(gpid))
+        assert p.poll() is not None
+    finally:
+        monkeypatch.undo()
+        force_kill(p.pid)
+        force_kill(gpid)
+
+
+@windows_only
+def test_cancel_falls_back_to_taskkill_without_a_job(tmp_path, monkeypatch):
+    monkeypatch.setattr(process, "_kill_on_close_job", lambda pid: None)
+    p, gpid = _tree(tmp_path)
+    try:
+        assert not p.contained
+        p.cancel()
+        wait_until(lambda: not pid_alive(p.pid) and not pid_alive(gpid))
+        assert p.poll() is not None
+    finally:
+        force_kill(p.pid)
+        force_kill(gpid)
+
+
+@windows_only
+def test_job_released_once_the_process_has_exited():
+    p = ManagedProcess([sys.executable, "-c", "print('hi')"])
+    p.start()
+    assert p.contained
+    assert collect(p) == ["hi"]
+    assert not p.contained
+
+
+def test_uncontained_process_gets_no_job():
+    p = ManagedProcess([sys.executable, "-c", "print('hi')"], contain_tree=False)
+    p.start()
+    assert not p.contained
+    assert collect(p) == ["hi"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: process groups instead of jobs")
+def test_posix_never_uses_a_job():
+    p = ManagedProcess([sys.executable, "-c", "print('hi')"])
+    p.start()
+    assert not p.contained
+    assert collect(p) == ["hi"]

@@ -83,6 +83,7 @@ class WindowController:
         self._batch_key: tuple | None = None  # what the batch was asked for (see download)
         self._batch_runner = None  # the runner the batch's jobs belong to
         self._notes: dict[Job, str] = {}
+        self._closed = False
 
     @property
     def tools_ready(self) -> bool:
@@ -402,9 +403,25 @@ class WindowController:
         self.notify((DIAGNOSTICS_COPIED if copied else DIAGNOSTICS_SAVED).format(path=path))
 
     def close(self) -> None:
-        """Window is closing: stop workers, kill child processes, remove partial files."""
+        """Window is closing: stop workers, kill child processes, remove partial files.
+
+        Runs once; later calls (and close_at_exit) do nothing."""
+        if self._closed:
+            return
+        self._closed = True
         self.stop.set()
         self._shutdown_runner()
+        self.preview.close()
+
+    def close_at_exit(self) -> None:
+        """Python is exiting (e.g. Resolve quit with the window open): like close() but
+        without touching the window, which may already be gone. Runs once."""
+        if self._closed:
+            return
+        self._closed = True
+        self.stop.set()
+        if self._runner is not None:
+            self._runner.shutdown()
         self.preview.close()
 
     def uninstall(self, remove_data: bool, close_log: Callable[[], None]) -> str | None:

@@ -123,6 +123,19 @@ def test_run_tool_missing_binary():
     assert rc == 1 and "nope" in out
 
 
+def test_update_ytdlp_runs_uncontained_so_its_self_update_can_finish(monkeypatch):
+    made = []
+
+    def fake_run_tool(args, factory=None, **kwargs):
+        made.append(factory(args, None))
+        return 0, "ok"
+
+    monkeypatch.setattr(background, "run_tool", fake_run_tool)
+    paths = ToolPaths(Path("y"), Path("f"), Path("p"), Path("d"))
+    assert background.update_ytdlp(paths, "stable") == (0, "ok")
+    assert made[0]._contain_tree is False
+
+
 # --- thumbnails -------------------------------------------------------------------------
 
 

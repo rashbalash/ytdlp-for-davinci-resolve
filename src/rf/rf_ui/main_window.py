@@ -6,6 +6,7 @@ colours or fonts) so the window takes on Resolve's own look.
 
 from __future__ import annotations
 
+import atexit
 import html
 import logging
 import time
@@ -270,10 +271,21 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
     def close_log() -> None:
         _close_log(log_state)
 
+    def at_exit() -> None:
+        """Resolve quit with the window open: kill downloads and conversions, remove
+        partial files. No window calls: the UI may already be torn down."""
+        try:
+            ctl.close_at_exit()
+        except Exception:  # noqa: BLE001 - nothing may escape interpreter shutdown
+            log.exception("Shutting down at exit failed")
+
+    atexit.register(at_exit)
+
     def finish() -> None:
         if state["closed"]:
             return
         state["closed"] = True
+        atexit.unregister(at_exit)
         timer.Stop()
         ctl.close()
         dialogs.hide_all()
@@ -295,6 +307,7 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
         if message is None:  # refused (set-up or update running); the status line says why
             return
         state["closed"] = True
+        atexit.unregister(at_exit)
         timer.Stop()
         dialogs.hide_all()
         win.Hide()

@@ -127,8 +127,14 @@ def run_tool(
         sleep(_POLL)
 
 
+def _uncontained(args: list[str], cwd: Path | None) -> ManagedProcess:
+    return ManagedProcess(args, cwd, contain_tree=False)
+
+
 def update_ytdlp(paths: ToolPaths, channel: str) -> tuple[int, str]:
-    return run_tool(update_ytdlp_args(paths, channel))
+    # Not tied to the window: an update already running may finish even if Resolve quits,
+    # so the yt-dlp binary is never left half-replaced.
+    return run_tool(update_ytdlp_args(paths, channel), factory=_uncontained)
 
 
 def _image_suffix(data: bytes) -> str | None:

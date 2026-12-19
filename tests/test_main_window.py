@@ -174,6 +174,57 @@ def test_retry_failed_button_appears_and_requeues(app):
     run_window(app, script)
 
 
+class FakeAtexit:
+    def __init__(self):
+        self.registered = []
+        self.unregistered = []
+
+    def register(self, fn):
+        self.registered.append(fn)
+        return fn
+
+    def unregister(self, fn):
+        self.unregistered.append(fn)
+
+
+def test_interpreter_exit_stops_downloads_once_without_touching_the_window(app, monkeypatch):
+    fake = FakeAtexit()
+    monkeypatch.setattr(main_window, "atexit", fake)
+
+    def script(disp, win, items, fusion):
+        tick(disp)
+        assert len(fake.registered) == 1
+        items["Urls"].Text = URL
+        win.On.fire("Download", "Clicked")
+        app["runners"][0].jobs[0].state = JobState.DOWNLOADING
+        tick(disp)
+        status = items["Status"].Text
+        fake.registered[0]()  # Resolve quits: Python runs the atexit handlers
+        fake.registered[0]()
+        assert app["runners"][0].shutdowns == 1
+        assert items["Status"].Text == status  # no window calls at interpreter exit
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+    assert app["runners"][0].shutdowns == 1  # closing afterwards does not repeat it
+    assert fake.unregistered == fake.registered
+
+
+def test_window_close_unregisters_the_exit_handler(app, monkeypatch):
+    fake = FakeAtexit()
+    monkeypatch.setattr(main_window, "atexit", fake)
+
+    def script(disp, win, items, fusion):
+        tick(disp)
+        items["Urls"].Text = URL
+        win.On.fire("Download", "Clicked")
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+    assert len(fake.registered) == 1 and fake.unregistered == fake.registered
+    assert app["runners"][0].shutdowns == 1
+
+
 def test_settings_dialog_saves_and_help_copies_diagnostics(app):
     def script(disp, win, items, fusion):
         tick(disp)
@@ -372,7 +423,8 @@ def test_entry_runs_the_window(monkeypatch, tmp_path):
 # --- dev installer ---------------------------------------------------------------------
 
 
-def test_dev_install_copies_installed_layout(tmp_path):
+def test_dev_install_copies_installed_layout(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))  # dev_install imports product_info
     script = ROOT / "scripts" / "dev_install.py"
     spec = importlib.util.spec_from_file_location("dev_install", script)
     dev_install = importlib.util.module_from_spec(spec)

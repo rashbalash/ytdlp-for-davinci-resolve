@@ -718,6 +718,28 @@ def test_close_shuts_runner_down(env):
     assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("shutdown")
 
 
+def test_close_is_idempotent(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    c.close()
+    c.close()
+    c.close_at_exit()
+    assert env.log.count("shutdown") == 1
+
+
+def test_close_at_exit_stops_processes_without_window_calls(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    statuses = list(env.view.statuses)
+    c.close_at_exit()
+    assert env.log.count("shutdown") == 1 and c.stop.is_set()
+    assert env.view.statuses == statuses and ("flush", ctl_mod.STATUS_CANCELLING) not in env.log
+    c.close()
+    assert env.log.count("shutdown") == 1
+
+
 def test_close_without_runner_is_fine(env):
     c = env.started()
     c.close()
