@@ -1,4 +1,4 @@
-"""Build the Windows installer with Inno Setup's ISCC.
+"""Build the Windows installer with Inno Setup 6.3+ (ISCC).
 
     python scripts/build_windows_installer.py [--iscc PATH]
 
@@ -9,6 +9,7 @@ installer/windows/ResolveFetch.iss as /D defines. Output: dist/<AppId>-Setup-<ve
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -39,13 +40,28 @@ def iscc_args(info: dict[str, str], iss: Path, out_dir: Path, iscc: str = "ISCC.
     ]
 
 
+def find_iscc(env: dict[str, str] | None = None) -> str | None:
+    """ISCC on PATH, else the default Inno Setup 6.3+ install folders."""
+    found = shutil.which("ISCC") or shutil.which("iscc")
+    if found:
+        return found
+    env = os.environ if env is None else env
+    for var in ("ProgramFiles(x86)", "ProgramFiles"):
+        base = env.get(var)
+        if base:
+            candidate = Path(base) / "Inno Setup 6" / "ISCC.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--iscc", help="path to ISCC.exe (default: found on PATH)")
     args = parser.parse_args(argv)
-    iscc = args.iscc or shutil.which("ISCC") or shutil.which("iscc")
+    iscc = args.iscc or find_iscc()
     if not iscc:
-        print("ISCC.exe (Inno Setup 6) not found; install it or pass --iscc.", file=sys.stderr)
+        print("ISCC.exe (Inno Setup 6.3+) not found; install it or pass --iscc.", file=sys.stderr)
         return 2
     info = product_info()
     DIST.mkdir(exist_ok=True)

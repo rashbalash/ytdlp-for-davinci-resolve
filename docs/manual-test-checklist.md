@@ -124,7 +124,7 @@ Run in a throwaway project with a test timeline open, using a short local media 
 
 ### Task 13: Windows installer (plan Steps 2–3, deferred: ISCC is not installed here)
 
-Build in release CI or on a machine with Inno Setup 6: `python scripts/build_windows_installer.py`
+Build in release CI or on a machine with Inno Setup 6.3+: `python scripts/build_windows_installer.py`
 → `dist/<AppId>-Setup-<version>.exe` with no ISCC errors or warnings (also check
 `iscc installer\windows\ResolveFetch.iss` compiles standalone with the default defines).
 

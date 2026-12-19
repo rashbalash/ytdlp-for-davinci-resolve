@@ -1,4 +1,4 @@
-﻿; Inno Setup 6 script. Normally compiled by scripts/build_windows_installer.py, which passes
+﻿; Inno Setup 6.3+ script. Normally compiled by scripts/build_windows_installer.py, which passes
 ; /D defines read from rf_engine.config (via scripts/product_info.py). The defaults below let it
 ; also compile standalone: iscc installer\windows\ResolveFetch.iss
 ; Saved as UTF-8 with BOM (the text contains a non-ASCII arrow).
@@ -54,6 +54,7 @@ ArchitecturesAllowed=x64compatible
 
 [Messages]
 FinishedLabel=Setup has finished installing [name] on your computer.%n%nOpen DaVinci Resolve Studio and choose Workspace › Scripts › {#AppName}.
+FinishedLabelNoIcons=Setup has finished installing [name] on your computer.%n%nOpen DaVinci Resolve Studio and choose Workspace › Scripts › {#AppName}.
 
 [Files]
 Source: "{#EntrySource}"; DestDir: "{userappdata}\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility"; DestName: "{#AppName}.py"; Flags: ignoreversion

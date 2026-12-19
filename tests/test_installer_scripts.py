@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-from rf_engine import config
+from rf_engine import config, uninstall
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -75,3 +76,36 @@ def test_iss_has_no_hardcoded_name_and_fixed_guid():
     assert "#define AppGuid" in text
     assert "{#AppName}" in text
     assert "PrivilegesRequired=lowest" in text
+    assert "AppId={{{#AppGuid}}" in text
+    assert "FinishedLabel=" in text
+    line = re.search(r"^FinishedLabelNoIcons=(.*)$", text, re.M).group(1)
+    assert line == re.search(r"^FinishedLabel=(.*)$", text, re.M).group(1)
+    assert "Workspace \u203a Scripts \u203a {#AppName}." in line
+
+
+def test_iss_entry_source_exists():
+    iss = ROOT / "installer" / "windows"
+    text = (iss / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    rel = re.search(r'#define EntrySource "(.*)"', text).group(1)
+    assert (iss / rel).is_file()
+
+
+def test_entry_script_constants_match_config():
+    text = (ROOT / "src" / "Resolve Fetch.py").read_text(encoding="utf-8")
+    name = re.search(r'^APP_NAME = "(.*?)"', text, re.M).group(1)
+    app_id = re.search(r'^APP_ID = "(.*?)"', text, re.M).group(1)
+    assert (name, app_id) == (config.APP_NAME, config.APP_ID)
+
+
+def test_dev_install_destination_matches_uninstall():
+    dev_install = _load("dev_install")
+    assert dev_install.entry_dest_name() == uninstall.ENTRY_SCRIPT
+
+
+def test_find_iscc_falls_back_to_program_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(build.shutil, "which", lambda _name: None)
+    exe = tmp_path / "Inno Setup 6" / "ISCC.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    assert build.find_iscc({"ProgramFiles": str(tmp_path)}) == str(exe)
+    assert build.find_iscc({"ProgramFiles(x86)": str(tmp_path / "none")}) is None
