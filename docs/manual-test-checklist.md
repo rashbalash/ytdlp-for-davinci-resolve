@@ -29,14 +29,16 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
       → `.wav`; Audio MP3 → `.mp3`. Each imports into the chosen bin and plays.
 - [ ] **4K Best quality:** a 2160p video at 2160p → ProRes 422 `.mov` on Mac / DNxHR HQ `.mov` on
       Windows; the size estimate shows before download; it imports and plays smoothly.
-- [ ] Choosing above 1080p with Video (Resolve-ready) switches to Best quality and says why.
+- [ ] Choosing above 1080p with Video (Resolve-ready) switches the Preset box to Best quality at
+      once and says why.
 - [ ] **Time range:** tick Time range, set In `0:30` and Out `1:00` → the clip is 30 s long
       (check in the Media Pool). Out past the end, Out before In and `abc` show plain messages.
 - [ ] **Two links:** paste two links (space or newline separated), Fetch → a queue list shows
       both titles; Time range is disabled with the tooltip "Time range works with one link at a
       time."; Download runs them one after another ("Downloading 1 of 2 · NN%").
 - [ ] **Playlist link** (`watch?v=…&list=…`): only the linked video downloads and the status line
-      says so. A playlist page (`/playlist?list=…`) is refused with a plain message.
+      says so. A playlist page (`/playlist?list=…`) or a channel page is refused with a plain
+      message.
 - [ ] **Bin picker:** the tree shows the Media Pool bins; select a bin → the clip lands there
       and your own current bin in the Media Pool does not change. "+ New Bin" creates a sub-bin
       under the selected one (no duplicate when the name exists) and selects it. Refresh and
@@ -178,3 +180,47 @@ itself, so the .p12 need not include it. Tags must be `v<config.VERSION>` or
 - [ ] A rejected notarisation (e.g. temporarily unsigned binary) makes `build_pkg.sh` print the
       `notarytool log` and exit 1.
 - [ ] Manual zip: `INSTALL.txt` paths are correct on Windows and macOS (copy by hand and run).
+
+### Final review fixes (deferred: need real Resolve, the built installers, a Mac or the network)
+
+- [ ] **Channel link refused:** paste a channel link (`https://www.youtube.com/@<handle>/videos`,
+      `https://www.youtube.com/@<handle>` or `https://www.youtube.com/channel/UC…`) and press Fetch,
+      then Download → both stop within a few seconds with "This link is a channel or playlist —
+      paste a link to a single video."; nothing is downloaded and no `.partial` folder remains.
+- [ ] **One video only:** a normal single-video download still succeeds with `--max-downloads 1`
+      (yt-dlp exits with code 101 after the download; the clip must import, not show an error).
+- [ ] **Video above 1080p:** after Fetch on a 4K video with preset Video, pick 2160p → the Preset
+      box switches to Best quality at once, the status line says why and the size estimate
+      appears. Picking Video again lowers Quality to 1080p.
+- [ ] **Retry failed re-runs only failed links:** download 3 links where one fails (e.g. a private
+      video, or unplug the network during the second) → "Retry failed" appears; press it (or
+      Download again with the same links) → only the failed link runs again; the bin has exactly
+      one clip per link (no duplicates).
+- [ ] **Cancel during Fetch:** paste 3 links, press Fetch, press Cancel while "Fetching 1 of 3…"
+      shows → the rows say Cancelled, the status returns to Ready, no yt-dlp process remains.
+- [ ] **Quit Resolve mid-conversion:** start a Best-quality download of a long video and quit
+      Resolve while it is converting → Task Manager / Activity Monitor shows no ffmpeg, ffprobe,
+      yt-dlp or deno left; the `.partial` folder in the download folder is gone (on macOS, if
+      Resolve was force-quit, it is removed by a later launch once more than a day old). On
+      Windows this relies on the Job Object; check `resolve-fetch.log` for errors.
+- [ ] **Settings › Uninstall on Windows (installer install):** run it (once without, once with
+      "Also remove downloaded tools and settings") → the window closes, Inno's uninstaller runs
+      with a progress window and no questions, and afterwards **Settings › Apps › Installed apps**
+      no longer lists the add-on; the Utility entry script and `%LOCALAPPDATA%\<AppId>\app` are
+      gone; with the box ticked `%LOCALAPPDATA%\<AppId>` is gone entirely. Downloaded media kept.
+      With a manual-zip install (no `unins000.exe`) the window still removes the files itself.
+- [ ] **Relative download folder:** Settings › Download folder `Media` → inline "Use a full folder
+      path…" message and the previous folder stays; `~/Media` is saved as the full path.
+- [ ] **Outdated tools reinstalled:** edit `bin/versions.json`, set `"ffmpeg": "0"` → on the next
+      launch ffmpeg is downloaded again and the window becomes Ready; delete `versions.json` →
+      every pinned tool (not yt-dlp) is reinstalled once.
+- [ ] **Windows upgrade leaves no stale code:** create `%LOCALAPPDATA%\<AppId>\app\rf_engine\stale.py`,
+      run the installer again → `stale.py` is gone, `unins000.exe` is still there and uninstalling
+      afterwards still works.
+- [ ] **macOS upgrade leaves no stale code (unverified assumption):** create
+      `~/Library/Application Support/<AppId>/app/rf_engine/stale.py`, install the pkg again →
+      `stale.py` is gone and `bin`, `settings.json`, `logs` are kept. The preinstall script
+      assumes that for a home-domain install it runs with `HOME` set to the installing user's home
+      (it does nothing otherwise). If `stale.py` survives, check `/var/log/install.log` for the
+      preinstall output and switch `installer/macos/app-preinstall.sh` to the target path the
+      Installer passes in `$2` (or `$DSTROOT`), then update `test_preinstall_*`.
