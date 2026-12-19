@@ -6,8 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from rf_engine import config
 
 ROOT = Path(__file__).resolve().parents[1]
