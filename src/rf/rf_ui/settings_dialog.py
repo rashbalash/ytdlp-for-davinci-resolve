@@ -17,10 +17,20 @@ PATTERN_HINT = "Use {title}, {id}, {uploader} and {date}."
 _LABEL_WIDTH = 150
 
 
+_MAX = 16777215  # Qt's QWIDGETSIZE_MAX
+
+
 def _row(ui, label: str, *widgets):
-    return ui.HGroup({"Weight": 0}, [
-        ui.Label({"Text": label, "MinimumSize": [_LABEL_WIDTH, 0]}), *widgets,
-    ])
+    """A form row: a fixed-width label column, then the widgets.
+
+    The label has Weight 0 and a fixed width so every row's fields start at the same x (a
+    weighted label would take an equal share of the row). Rows without a label start with a
+    gap instead of an empty Label, so a row whose only widget is hidden takes no height.
+    """
+    lead = (ui.Label({"Text": label, "Weight": 0, "MinimumSize": [_LABEL_WIDTH, 0],
+                      "MaximumSize": [_LABEL_WIDTH, _MAX]})
+            if label else ui.HGap(_LABEL_WIDTH, 0))
+    return ui.HGroup({"Weight": 0}, [lead, *widgets])
 
 
 def _index(options: list[tuple[str, str]], value: str | None, default: str) -> int:
@@ -66,14 +76,21 @@ class SettingsDialog:
         folder_problem = None
         if folder != (s.download_dir or ""):
             folder_problem = self.controller.update_setting("download_dir", folder)
-        items["FolderError"].Text = folder_problem or ""
-        items["FolderError"].Hidden = folder_problem is None
         pattern = items["Pattern"].Text.strip()
         problem = None
         if pattern != s.filename_pattern:
             problem = self.controller.update_setting("filename_pattern", pattern)
-        items["PatternError"].Text = problem or ""
-        items["PatternError"].Hidden = problem is None
+        self._show_error("FolderError", folder_problem)
+        self._show_error("PatternError", problem)
+
+    def _show_error(self, item_id: str, message: str | None) -> None:
+        """Show or hide an error line; relayout on a change so the rows below move with it."""
+        label = self._items[item_id]
+        label.Text = message or ""
+        hidden = message is None
+        if bool(label.Hidden) != hidden:
+            label.Hidden = hidden
+            self._win.RecalcLayout()
 
     def _build(self) -> None:
         ui = self.ui
@@ -81,7 +98,7 @@ class SettingsDialog:
         layout = ui.VGroup([
             _row(ui, "Download folder",
                  ui.LineEdit({"ID": "DownloadDir"}),
-                 ui.Button({"ID": "Browse", "Text": "Browse…"})),
+                 ui.Button({"ID": "Browse", "Text": "Browse…", "Weight": 0})),
             _row(ui, "", ui.Label({"ID": "FolderError", "Text": "", "WordWrap": True,
                                    "Hidden": True})),
             _row(ui, "File name", ui.LineEdit({"ID": "Pattern"})),
@@ -148,8 +165,8 @@ class SettingsDialog:
             items["DownloadDir"].Text = s.download_dir or ""
             items["DownloadDir"].PlaceholderText = str(self.controller.paths.default_download_dir)
             items["Pattern"].Text = s.filename_pattern
-            items["PatternError"].Hidden = True
-            items["FolderError"].Hidden = True
+            self._show_error("PatternError", None)
+            self._show_error("FolderError", None)
             items["CheckUpdates"].Checked = bool(s.check_updates_on_launch)
             items["Channel"].CurrentIndex = _index(CHANNELS, s.ytdlp_channel, "stable")
             items["Codec"].CurrentIndex = _index(CODECS, s.best_codec, default_best_codec())

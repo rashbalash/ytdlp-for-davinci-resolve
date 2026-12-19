@@ -1,13 +1,13 @@
-# Screenshots to capture
+# Screenshots
 
-No screenshots are committed yet (they need a live Resolve Studio). Capture these, save them
-here with these exact names, then uncomment/replace the TODO comments in `README.md`.
+Captured in Resolve Studio on Windows with Big Buck Bunny (Blender Foundation, CC-BY).
 
-| File | What to capture |
-|---|---|
-| `window-windows.png` | The main window on Windows inside Resolve Studio, with a fetched video (thumbnail, title, preset, bin tree visible). |
-| `window-macos.png` | The same on macOS. |
-| `settings.png` | The Settings dialog. |
-| `smartscreen.png` | The Windows SmartScreen prompt with "More info" expanded and "Run anyway" visible. |
+| File | Shows | Status |
+|---|---|---|
+| `window-windows.png` | The main window on Windows inside Resolve Studio, with a fetched video. | Done |
+| `settings.png` | The Settings dialog. | Done |
+| `window-macos.png` | The main window on macOS. | To do (needs a Mac) |
+| `smartscreen.png` | The Windows SmartScreen prompt with "More info" expanded and "Run anyway" visible. | To do (needs the first release installer) |
 
-Tips: use a public-domain or own video, crop to the window, PNG, about 1200 px wide at most.
+Once a missing one is captured, save it here with that name and replace its TODO comment in
+`README.md`. Use a public-domain or own video, crop to the window, PNG, about 1200 px wide at most.

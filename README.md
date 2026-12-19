@@ -4,9 +4,7 @@
 
 **Download YouTube and other sites straight into DaVinci Resolve's Media Pool using yt-dlp.** A free, open-source add-on for DaVinci Resolve Studio on Windows and macOS: paste a link, pick a bin, and get an edit-ready clip, sound effect or music track in three clicks.
 
-<!-- TODO(owner): add docs/screenshots/window-windows.png and window-macos.png (see docs/screenshots/README.md), then replace this comment with:
 ![YT-DLP Downloader window in DaVinci Resolve Studio](docs/screenshots/window-windows.png)
--->
 
 ## What it does
 
@@ -71,7 +69,7 @@ Download the latest installer from the [Releases page](https://github.com/rashba
 
 Defaults: Video (Resolve-ready), up to 1080p, WAV for audio, the current bin, no time range. Your last choices are remembered. Downloads go to `Videos\YT-DLP Downloader` (Windows) or `Movies/YT-DLP Downloader` (macOS); change it in Settings.
 
-<!-- TODO(owner): add docs/screenshots/settings.png (see docs/screenshots/README.md). -->
+![YT-DLP Downloader Settings](docs/screenshots/settings.png)
 
 ## Troubleshooting
 

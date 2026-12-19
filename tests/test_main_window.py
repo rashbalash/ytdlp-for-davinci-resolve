@@ -16,7 +16,7 @@ from rf_engine.config import APP_NAME
 from rf_engine.jobs import Job, JobState
 from rf_engine.settings import load_settings
 from rf_ui import controller as controller_mod
-from rf_ui import main_window
+from rf_ui import main_window, settings_dialog
 from rf_ui.services import AppPaths, Services
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -364,6 +364,28 @@ def test_settings_dialog_saves_and_help_copies_diagnostics(app):
     assert saved.filename_pattern == "{uploader} - {title}"
 
 
+def test_settings_labels_form_one_fixed_column(app):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        win.On.fire("Settings", "Clicked")
+        settings = disp.windows[-1]
+        rows = [w for w in settings.walk() if w.kind == "HGroup"]
+        labelled = [r.children[0] for r in rows
+                    if r.children and r.children[0].kind == "Label"]
+        assert {lbl.Text for lbl in labelled} >= {"Download folder", "File name",
+                                                  "yt-dlp channel", "Best quality format"}
+        for lbl in labelled:
+            assert lbl.Weight == 0
+            assert lbl.MinimumSize[0] == lbl.MaximumSize[0] == settings_dialog._LABEL_WIDTH
+        # Rows with no label start with a gap, so a hidden error line takes no height.
+        assert not any(w.kind == "Label" and not w.Text and "ID" not in w.props
+                       for w in settings.walk())
+        assert settings.GetItems()["Browse"].Weight == 0
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+
+
 def test_typing_in_settings_saves_only_when_editing_finishes(app):
     def script(disp, win, items, fusion):
         tick(disp)
@@ -392,6 +414,7 @@ def test_relative_download_folder_is_refused_inline(app):
         s_items["DownloadDir"].Text = "relative/folder"
         settings.On.fire("DownloadDir", "EditingFinished")
         assert s_items["FolderError"].Hidden is False
+        assert ("RecalcLayout", ()) in settings.calls
         assert s_items["FolderError"].Text == controller_mod.FOLDER_ERROR
         assert load_settings(app["paths"].settings).download_dir == MEDIA_DIR
         s_items["DownloadDir"].Text = ""
