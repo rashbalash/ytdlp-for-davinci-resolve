@@ -121,3 +121,23 @@ Run in a throwaway project with a test timeline open, using a short local media 
 - [ ] Run `python scripts/dev_install.py` (it overwrites `<Scripts>/Utility/Resolve Fetch.py` and
       `<app data>/app`), open Workspace › Scripts › Resolve Fetch, then work through the
       Setup, Window and downloads, and UIManager sections above on Windows; record results.
+
+### Task 13: Windows installer (plan Steps 2–3, deferred: ISCC is not installed here)
+
+Build in release CI or on a machine with Inno Setup 6: `python scripts/build_windows_installer.py`
+→ `dist/<AppId>-Setup-<version>.exe` with no ISCC errors or warnings (also check
+`iscc installer\windows\ResolveFetch.iss` compiles standalone with the default defines).
+
+- [ ] Run the installer: SmartScreen shows "More info › Run anyway" (unsigned); no admin (UAC)
+      prompt; no directory page; the licence page shows `LICENSE`; the final page reads
+      "Open DaVinci Resolve Studio and choose Workspace › Scripts › <product name>."
+- [ ] `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\<product name>.py`
+      exists; `%LOCALAPPDATA%\<AppId>\app\` holds `rf_engine`, `rf_resolve`, `rf_ui`, `assets`,
+      `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` (no `__pycache__`).
+- [ ] After restarting Resolve the menu item appears and the first-run set-up downloads the tools.
+- [ ] Re-running the installer (same version) upgrades in place; "Apps › Installed apps" lists one
+      entry with the product icon.
+- [ ] Uninstall, answering No to "Also remove downloaded tools and settings?": the entry script and
+      `app` folder are gone; `bin`, `settings.json`, `logs` remain.
+- [ ] Reinstall, uninstall answering Yes: the whole `%LOCALAPPDATA%\<AppId>` folder is gone;
+      downloaded media is untouched.
