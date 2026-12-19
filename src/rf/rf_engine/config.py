@@ -11,7 +11,7 @@ from pathlib import Path
 APP_NAME = "YT-DLP Downloader"
 APP_ID = "YtdlpForResolve"
 AUTHOR = "Rashad Balashov"
-GITHUB_REPO = "rashbalash/ytdlp-for-resolve"
+GITHUB_REPO = "rashbalash/ytdlp-for-davinci-resolve"
 VERSION = "0.1.0"
 
 

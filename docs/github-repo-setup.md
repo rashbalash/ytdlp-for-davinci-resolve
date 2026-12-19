@@ -16,6 +16,6 @@ background with the product name and the tagline. Do not use the Blackmagic or Y
 
 ## Decided name
 
-- Repository: `ytdlp-for-resolve` (https://github.com/rashbalash/ytdlp-for-resolve)
+- Repository: `ytdlp-for-davinci-resolve` (https://github.com/rashbalash/ytdlp-for-davinci-resolve)
 - Scripts menu item and window title: "YT-DLP Downloader"
 - Internal ID (folders, installer IDs): `YtdlpForResolve`

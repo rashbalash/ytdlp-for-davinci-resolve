@@ -16,7 +16,7 @@
   #define AppPublisher "Rashad Balashov"
 #endif
 #ifndef AppURL
-  #define AppURL "https://github.com/rashbalash/ytdlp-for-resolve"
+  #define AppURL "https://github.com/rashbalash/ytdlp-for-davinci-resolve"
 #endif
 
 ; Fixed installer identity. NEVER change this GUID: Windows uses it to recognise upgrades and to

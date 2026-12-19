@@ -1,5 +1,5 @@
 YT-DLP Downloader for DaVinci Resolve
 Copyright 2026 Rashad Balashov
 
-This product includes software developed by Rashad Balashov (https://github.com/rashbalash/ytdlp-for-resolve).
+This product includes software developed by Rashad Balashov (https://github.com/rashbalash/ytdlp-for-davinci-resolve).
 It uses yt-dlp (https://github.com/yt-dlp/yt-dlp), FFmpeg (https://ffmpeg.org) and Deno (https://deno.com), which are downloaded separately under their own licences.

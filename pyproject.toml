@@ -1,5 +1,5 @@
 [project]
-name = "ytdlp-for-resolve"
+name = "ytdlp-for-davinci-resolve"
 version = "0.1.0"
 description = "DaVinci Resolve Studio add-on that downloads media with yt-dlp"
 readme = "README.md"
