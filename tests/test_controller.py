@@ -408,6 +408,23 @@ def test_audio_job_is_placed_on_audio_tracks_only(tmp_path):
     assert env.pool.appended[-1][0]["mediaType"] == 2
 
 
+def test_audio_output_is_placed_on_audio_tracks_even_if_video_was_asked(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, add_to_timeline=True))
+    c = env.started()
+    job = import_ready(c, env, spec=JobSpec(URL, Preset.VIDEO, 1080, "wav", None, "dnxhr"))
+    job.output = env.paths.default_download_dir / "Clip [abc].wav"
+    c.on_timer()
+    assert env.pool.appended[-1][0]["mediaType"] == 2
+
+
+def test_video_output_is_placed_on_video_and_audio(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, add_to_timeline=True))
+    c = env.started()
+    import_ready(c, env)
+    c.on_timer()
+    assert "mediaType" not in env.pool.appended[-1][0]
+
+
 # --- bins -----------------------------------------------------------------------------
 
 

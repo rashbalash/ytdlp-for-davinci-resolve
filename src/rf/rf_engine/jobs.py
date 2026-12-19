@@ -83,10 +83,14 @@ def _seconds(value: float) -> str:
 
 def cache_key(spec: JobSpec, info: VideoInfo) -> str:
     section = f"{_seconds(spec.section[0])}-{_seconds(spec.section[1])}" if spec.section else "-"
+    # Only what the preset uses: quality is ignored for Audio, the audio format for video.
+    audio = spec.preset is Preset.AUDIO
+    quality = "-" if audio else str(spec.quality)
+    audio_format = spec.audio_format if audio else "-"
     codec = spec.best_codec if spec.preset is Preset.BEST else "-"
     return (
-        f"{info.extractor}:{info.id}:{spec.preset.value}:{spec.quality}:"
-        f"{spec.audio_format}:{section}:{codec}"
+        f"{info.extractor}:{info.id}:{spec.preset.value}:{quality}:"
+        f"{audio_format}:{section}:{codec}"
     )
 
 
@@ -493,7 +497,8 @@ class JobRunner:
         duration = _section_length(spec) or info.duration
         if not duration:
             return
-        required = estimate_for_quality(spec.best_codec, spec.quality, duration)
+        height = min(spec.quality, max(info.heights)) if info.heights else spec.quality
+        required = estimate_for_quality(spec.best_codec, height, duration)
         if not has_free_space(self._download_dir, required):
             raise _JobError(ErrorKind.DISK_FULL, f"need about {required} bytes")
 

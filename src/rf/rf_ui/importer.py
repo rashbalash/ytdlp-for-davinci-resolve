@@ -23,6 +23,8 @@ NO_PROJECT = "No project is open — {name} is saved in {folder}."
 IMPORT_FAILED = "Resolve couldn't import {name} — it's saved in {folder}."
 METADATA_FAILED = "Couldn't write the source details onto the clip."
 BIN_SEPARATOR = " › "
+# A file with one of these suffixes has no picture: it goes on audio tracks only.
+AUDIO_SUFFIXES = frozenset({".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus"})
 
 
 @dataclass
@@ -66,7 +68,8 @@ def import_job(
         if not duration:
             messages.append(PLACE_FAILED)
         else:
-            audio_only = job.spec.preset is Preset.AUDIO
+            audio_only = (job.spec.preset is Preset.AUDIO
+                          or job.output.suffix.lower() in AUDIO_SUFFIXES)
             problem = place_at_playhead(project, media_pool, item, duration, audio_only)
             if problem:
                 messages.append(problem)

@@ -496,6 +496,17 @@ def test_disk_check_uses_section_length_and_skips_other_presets(tmp_path, monkey
     assert calls == [(tmp_path, estimate_for_quality("dnxhr", 1080, 10.0))]
 
 
+def test_disk_check_uses_the_highest_height_the_video_offers(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(jobs, "has_free_space", lambda d, n: calls.append(n) or True)
+    r = runner(tmp_path)
+    info = info_for()  # offers up to 1080p
+    assert max(info.heights) == 1080
+    r.add(replace(best_spec, quality=2160), info)
+    run_until_settled(r)
+    assert calls == [estimate_for_quality("dnxhr", 1080, info.duration)]
+
+
 def test_has_free_space(tmp_path):
     target = tmp_path / "new" / "dir"
     assert has_free_space(target, 1) and target.is_dir()
@@ -664,11 +675,21 @@ def test_fetch_info_failures(tmp_path):
 
 def test_cache_key_format():
     info = info_for()
-    assert cache_key(video_spec, info) == "youtube:dQw4w9WgXcQ:video:1080:wav:-:-"
+    assert cache_key(video_spec, info) == "youtube:dQw4w9WgXcQ:video:1080:-:-:-"
     spec = replace(video_spec, preset=Preset.AUDIO, audio_format="mp3", section=(10.0, 20.5))
-    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:audio:1080:mp3:10-20.5:-"
+    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:audio:-:mp3:10-20.5:-"
     spec = replace(best_spec, section=(0.0, 1234567.125))
-    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:best:1080:wav:0-1234567.125:dnxhr"
+    assert cache_key(spec, info) == "youtube:dQw4w9WgXcQ:best:1080:-:0-1234567.125:dnxhr"
+
+
+def test_cache_key_ignores_settings_the_preset_does_not_use():
+    info = info_for()
+    audio = replace(video_spec, preset=Preset.AUDIO)
+    assert cache_key(audio, info) == cache_key(replace(audio, quality=720), info)
+    assert cache_key(audio, info) != cache_key(replace(audio, audio_format="mp3"), info)
+    for spec in (video_spec, best_spec):
+        assert cache_key(spec, info) == cache_key(replace(spec, audio_format="mp3"), info)
+        assert cache_key(spec, info) != cache_key(replace(spec, quality=720), info)
 
 
 def test_cache_key_distinguishes_best_codec():
