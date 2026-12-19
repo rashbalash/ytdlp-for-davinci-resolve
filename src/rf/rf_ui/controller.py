@@ -397,6 +397,10 @@ class WindowController:
     def _busy(self) -> bool:
         return any(j.state in _PENDING for j in self._batch)
 
+    def needs_worker_time(self) -> bool:
+        """True while worker threads (set-up, fetches, downloads) are doing work."""
+        return self.bg.busy or self._busy() or self.preview.fetching
+
     def _shutdown_runner(self) -> None:
         """Stop the runner's processes; the preview's pending fetches end as cancelled."""
         if self._runner is None:

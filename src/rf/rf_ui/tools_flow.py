@@ -56,8 +56,13 @@ class ToolsFlow:
 
     def check(self) -> None:
         h = self.host
-        h.bg.run(lambda: (h.services.check_tools(h.tool_paths), self._outdated()),
-                 self._on_checked, lambda exc: self._fail(str(exc)))
+
+        def work() -> tuple[dict[str, bool], list[str]]:  # worker thread
+            state, outdated = h.services.check_tools(h.tool_paths), self._outdated()
+            log.info("Tool check: %s, outdated: %s", state, outdated)
+            return state, outdated
+
+        h.bg.run(work, self._on_checked, lambda exc: self._fail(str(exc)))
 
     def _outdated(self) -> list[str]:
         """Installed tools older (or newer) than this version's manifest pins (worker thread)."""
@@ -70,6 +75,7 @@ class ToolsFlow:
     def _on_checked(self, result: tuple[dict[str, bool], list[str]]) -> None:
         state, outdated = result
         names = [name for name, ok in state.items() if not ok or name in outdated]
+        log.info("Tool check reached the window; to install: %s", names or "nothing")
         if names:
             self.install(names)
         else:

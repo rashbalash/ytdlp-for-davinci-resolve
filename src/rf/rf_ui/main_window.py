@@ -9,6 +9,7 @@ from __future__ import annotations
 import atexit
 import html
 import logging
+import threading
 import time
 
 from rf_engine.config import APP_NAME
@@ -27,6 +28,27 @@ WINDOW_ID = "YtdlpForResolveMain"
 TIMER_ID = "YtdlpForResolveTick"
 TICK_MS = 200
 _MIN_TICK_GAP = 0.15  # ignore a duplicate delivery of the same timer event
+_LOGGED_TICKS = 3  # log the first few ticks: proves the timer runs inside Resolve
+WATCHDOG_SECONDS = 5.0
+# Resolve keeps Python's GIL while its event loop waits, so worker threads only run while
+# the UI thread is in Python. Each tick sleeps this long while work is in flight, which
+# releases the GIL and lets downloads and set-up run at full speed.
+WORKER_YIELD = 0.12
+
+
+def _start_watchdog(state: dict, ctl) -> None:
+    """Log, from a worker thread, whether the timer ticked and set-up finished.
+
+    The line itself shows worker threads run inside Resolve; its contents show whether
+    the timer delivers ticks.
+    """
+    def watch() -> None:
+        time.sleep(WATCHDOG_SECONDS)
+        if not state["closed"]:
+            log.info("Watchdog after %.0f s: %d timer ticks, tools ready: %s",
+                     WATCHDOG_SECONDS, state["ticks"], ctl.tools.ready)
+
+    threading.Thread(target=watch, name="rf-watchdog", daemon=True).start()
 
 
 class UIView:
@@ -265,7 +287,7 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
     view = UIView(ui, fusion, items)
     ctl = WindowController(view, resolve, paths)
     dialogs = Dialogs(ui, disp)
-    state = {"closed": False, "active": False, "last_tick": 0.0}
+    state = {"closed": False, "active": False, "last_tick": 0.0, "ticks": 0}
     timer = ui.Timer({"ID": TIMER_ID, "Interval": TICK_MS})
 
     def close_log() -> None:
@@ -324,7 +346,12 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
         if state["closed"] or now - state["last_tick"] < _MIN_TICK_GAP:
             return
         state["last_tick"] = now
+        state["ticks"] += 1
+        if state["ticks"] <= _LOGGED_TICKS:
+            log.info("Timer tick %d", state["ticks"])
         ctl.on_timer()
+        if ctl.needs_worker_time():
+            time.sleep(WORKER_YIELD)
         active = bool(win.IsActiveWindow())
         if active and not state["active"]:
             ctl.window_activated()
@@ -361,16 +388,22 @@ def _run_window(resolve, fusion, bmd, ui, paths: AppPaths, log_state: dict) -> N
     on["UpdateYtdlp"].Clicked = guarded(lambda ev: ctl.update_ytdlp())
     on["Help"].Clicked = guarded(lambda ev: dialogs.help(ctl.copy_diagnostics, open_logs))
 
-    # The timer's Timeout is routed by element ID; register on both the dispatcher and the
-    # window (on_tick ignores a duplicate delivery) so ticks arrive whichever one Resolve uses.
+    # Register the timer's Timeout on every route Resolve might deliver it by (on_tick
+    # ignores a duplicate delivery): by element ID on the dispatcher and the window, and
+    # the dispatcher's catch-all Timeout.
     tick = guarded(lambda ev: on_tick(ev))
     disp.On[TIMER_ID].Timeout = tick
     on[TIMER_ID].Timeout = tick
+    try:
+        disp.On.Timeout = tick
+    except Exception:  # noqa: BLE001 - optional route
+        log.debug("No catch-all Timeout route", exc_info=True)
 
     view.set_progress(None)
     ctl.start()
     win.Show()
     timer.Start()
+    _start_watchdog(state, ctl)
     try:
         disp.RunLoop()
     finally:

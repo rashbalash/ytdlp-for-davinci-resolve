@@ -38,6 +38,14 @@ class Background:
     def __init__(self, spawn: Callable[[Callable[[], None]], None] = start_daemon_thread):
         self._spawn = spawn
         self._results: queue.Queue[tuple[Callable, tuple]] = queue.Queue()
+        self._lock = threading.Lock()
+        self._in_flight = 0
+
+    @property
+    def busy(self) -> bool:
+        """True while any run() task is still working."""
+        with self._lock:
+            return self._in_flight > 0
 
     def run(
         self,
@@ -53,9 +61,19 @@ class Background:
                 if on_error is not None:
                     self._results.put((on_error, (exc,)))
                 return
+            finally:
+                with self._lock:
+                    self._in_flight -= 1
             self._results.put((on_done, (result,)))
 
-        self._spawn(task)
+        with self._lock:
+            self._in_flight += 1
+        try:
+            self._spawn(task)
+        except BaseException:
+            with self._lock:
+                self._in_flight -= 1
+            raise
 
     def post(self, callback: Callable, *args: object) -> None:
         """Schedule callback(*args) on the UI thread (safe to call from any thread)."""

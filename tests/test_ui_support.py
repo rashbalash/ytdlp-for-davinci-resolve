@@ -42,6 +42,27 @@ def test_background_errors_go_to_on_error_and_bad_callbacks_do_not_stop_drain():
     assert isinstance(errors[0], ZeroDivisionError) and got == ["after"]
 
 
+def test_background_is_busy_only_while_a_task_runs():
+    bg = Background()
+    release, finished = threading.Event(), threading.Event()
+    bg.run(lambda: release.wait(5), lambda r: finished.set())
+    assert bg.busy
+    release.set()
+    for _ in range(500):
+        if not bg.busy:
+            break
+        threading.Event().wait(0.01)
+    assert not bg.busy
+    bg.drain()
+    assert finished.is_set()
+
+
+def test_background_not_busy_after_a_failed_task():
+    bg = Background(spawn=lambda fn: fn())
+    bg.run(lambda: 1 / 0, lambda r: None, lambda e: None)
+    assert not bg.busy
+
+
 def test_background_runs_in_a_daemon_thread():
     bg = Background()
     done = threading.Event()

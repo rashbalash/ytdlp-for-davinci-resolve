@@ -105,6 +105,48 @@ def tick(disp):
     disp.On.fire(main_window.TIMER_ID, "Timeout")
 
 
+def test_link_box_accepts_paste_before_tools_are_ready(app):
+    def script(disp, win, items, fusion):
+        assert items["Status"].Text == "Checking download tools…"
+        assert items["Urls"].Enabled is True  # paste works while set-up runs
+        assert items["Fetch"].Enabled is False and items["Download"].Enabled is False
+        tick(disp)
+        assert items["Fetch"].Enabled is True
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    run_window(app, script)
+
+
+def test_first_ticks_are_logged(app, caplog):
+    def script(disp, win, items, fusion):
+        tick(disp)
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    with caplog.at_level(logging.INFO, logger="ytdlp_for_resolve"):
+        run_window(app, script)
+    assert "Timer tick 1" in caplog.text
+    assert "Tool check reached the window" in caplog.text
+
+
+def test_tick_yields_to_workers_only_while_work_is_in_flight(app, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(main_window.time, "sleep", sleeps.append)
+    busy = {"value": True}
+    monkeypatch.setattr(main_window.WindowController, "needs_worker_time",
+                        lambda self: busy["value"])
+
+    def script(disp, win, items, fusion):
+        tick(disp)
+        assert sleeps == [main_window.WORKER_YIELD]
+        busy["value"] = False
+        tick(disp)
+        assert sleeps == [main_window.WORKER_YIELD]
+        win.On.fire(main_window.WINDOW_ID, "Close")
+
+    monkeypatch.setattr(main_window, "_start_watchdog", lambda state, ctl: None)
+    run_window(app, script)
+
+
 def test_window_opens_ready_with_native_defaults_and_closes_cleanly(app):
     def script(disp, win, items, fusion):
         tick(disp)

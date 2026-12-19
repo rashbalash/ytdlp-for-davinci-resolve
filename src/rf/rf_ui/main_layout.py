@@ -8,7 +8,8 @@ PRESETS = [("Video (Resolve-ready)", "video"), ("Best quality", "best"), ("Audio
 AUDIO_FORMATS = [("WAV", "wav"), ("MP3", "mp3")]
 THUMB_SIZE = [128, 72]
 _LABEL_WIDTH = 70
-READY_WIDGETS = ("Urls", "Fetch", "Preset", "TimeRange", "In", "Out", "Bins", "RefreshBins",
+# The link box stays editable during set-up so links can be pasted early.
+READY_WIDGETS = ("Fetch", "Preset", "TimeRange", "In", "Out", "Bins", "RefreshBins",
                  "NewBin", "AddToTimeline", "UpdateYtdlp", "Download", "Retry")
 
 
