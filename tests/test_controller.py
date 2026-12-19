@@ -1,0 +1,736 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from fakes import (
+    FakeFolder,
+    FakeMediaPool,
+    FakeMediaPoolItem,
+    FakeProject,
+    FakeResolve,
+    FakeTimeline,
+)
+from rf_engine.config import default_best_codec
+from rf_engine.errors import ErrorKind, UserError
+from rf_engine.jobs import Job, JobState
+from rf_engine.media import VideoInfo
+from rf_engine.presets import NOTE_NO_H264, JobSpec, Preset
+from rf_engine.settings import Settings, load_settings, save_settings
+from rf_engine.tools import ToolInstallError, ToolSpec
+from rf_resolve.bins import MISSING_BIN_NOTICE
+from rf_resolve.timeline import NO_TIMELINE
+from rf_ui import bin_picker, tools_flow
+from rf_ui import controller as ctl_mod
+from rf_ui.controller import WindowController
+from rf_ui.importer import METADATA_FAILED
+from rf_ui.services import AppPaths, Services
+from rf_ui.view_model import PLAYLIST_NOTICE, PLAYLIST_ONLY_MESSAGE, TIME_RANGE_DISABLED_TOOLTIP
+
+NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+URL = "https://www.youtube.com/watch?v=abc"
+URL2 = "https://www.youtube.com/watch?v=def"
+TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "deno")
+
+
+def vinfo(vid="abc", title="Clip", heights=(1080, 720), duration=120.0, has_video=True):
+    return VideoInfo(vid, "youtube", title, "Chan", "20260101", duration,
+                     f"https://www.youtube.com/watch?v={vid}", "https://i.ytimg.com/t.jpg",
+                     list(heights), has_video)
+
+
+class FakeView:
+    def __init__(self, log):
+        self.log = log
+        self.statuses: list[str] = []
+        self.status = ""
+        self.progress = None
+        self.ready = None
+        self.cancel_enabled = False
+        self.preview = None
+        self.thumbnail = "unset"
+        self.queue: list[tuple[str, str]] = []
+        self.qualities = None
+        self.time_range = None
+        self.size_hint = None
+        self.audio_controls = None
+        self.bins = None
+        self.update_link = None
+        self.clipboard: list[str] = []
+        self.clipboard_ok = True
+        self.settings_applied = None
+
+    def apply_settings(self, s, qualities, quality):
+        self.settings_applied = (s.preset, s.audio_format, s.add_to_timeline)
+        self.qualities = (qualities, quality)
+
+    def set_ready(self, ready):
+        self.ready = ready
+
+    def set_status(self, text):
+        if text != self.status:
+            self.statuses.append(text)
+        self.status = text
+
+    def flush(self):
+        self.log.append(("flush", self.status))
+
+    def set_progress(self, fraction):
+        self.progress = fraction
+
+    def set_cancel_enabled(self, enabled):
+        self.cancel_enabled = enabled
+
+    def set_preview(self, title, line):
+        self.preview = (title, line)
+
+    def set_thumbnail(self, path):
+        self.thumbnail = path
+
+    def set_queue(self, rows):
+        self.queue = rows
+
+    def set_qualities(self, options, selected):
+        self.qualities = (options, selected)
+
+    def set_time_range(self, enabled, tooltip, in_text, out_text):
+        self.time_range = (enabled, tooltip, in_text, out_text)
+
+    def set_size_hint(self, text):
+        self.size_hint = text
+
+    def set_preset_controls(self, audio):
+        self.audio_controls = audio
+
+    def set_bins(self, root, selected):
+        self.bins = (root, selected)
+
+    def show_update_link(self, url):
+        self.update_link = url
+
+    def copy_to_clipboard(self, text):
+        self.clipboard.append(text)
+        return self.clipboard_ok
+
+
+class FakeRunner:
+    def __init__(self, log, tools, download_dir, index, pattern):
+        self.log = log
+        self.tools = tools
+        self.download_dir = download_dir
+        self.pattern = pattern
+        self._jobs: list[Job] = []
+        self.fetches: list[Job] = []
+
+    @property
+    def jobs(self):
+        return list(self._jobs)
+
+    def add(self, spec, info=None):
+        job = Job(spec, info)
+        self._jobs.append(job)
+        return job
+
+    def fetch_info(self, url):
+        job = Job(JobSpec(url, Preset.VIDEO, 0, "", None, ""), state=JobState.FETCHING)
+        self.fetches.append(job)
+        return job
+
+    def tick(self):
+        return []
+
+    def cancel_current(self):
+        self.log.append("cancel_current")
+        for j in self._jobs:
+            if j.state in (JobState.DOWNLOADING, JobState.CONVERTING, JobState.FETCHING):
+                j.state = JobState.CANCELLED
+
+    def mark_imported(self, job):
+        if job.state is JobState.IMPORT_READY:
+            job.state = JobState.DONE
+
+    def shutdown(self):
+        self.log.append("shutdown")
+
+
+class Env:
+    def __init__(self, tmp_path: Path, settings: Settings | None = None, tool_state=None,
+                 project: FakeProject | None = "default"):
+        self.log: list = []
+        self.paths = AppPaths(
+            settings=tmp_path / "settings.json",
+            tools_dir=tmp_path / "bin",
+            logs_dir=tmp_path / "logs",
+            index=tmp_path / "downloads.json",
+            default_download_dir=tmp_path / "Videos",
+        )
+        if settings is not None:
+            save_settings(settings, self.paths.settings)
+        self.tool_state = dict(tool_state or dict.fromkeys(TOOLS, True))
+        self.installed: list[str] = []
+        self.install_error: Exception | None = None
+        self.cleanups: list[Path] = []
+        self.updates: list[str] = []
+        self.update_result = (0, "yt-dlp is up to date")
+        self.release = ("v9.9.9", "https://example.invalid/release")
+        self.release_calls = 0
+        self.uninstall_calls: list[bool] = []
+        self.runners: list[FakeRunner] = []
+        self.thumbs: list[str] = []
+        if project == "default":
+            self.downloads = FakeFolder("Downloads")
+            self.footage = FakeFolder("Footage")
+            self.root = FakeFolder("Master", [self.footage, self.downloads])
+            self.pool = FakeMediaPool(self.root, current=self.footage)
+            self.timeline = FakeTimeline()
+            self.pool.timeline = self.timeline
+            project = FakeProject(self.timeline, self.pool)
+        self.project = project
+        self.resolve = FakeResolve(project)
+        self.view = FakeView(self.log)
+        self.services = Services(
+            check_tools=lambda paths: dict(self.tool_state),
+            manifest=lambda: [ToolSpec(n, "1", f"https://x/{n}", "0" * 64, None, "none", n, n)
+                              for n in TOOLS],
+            install_tool=self._install,
+            cleanup_tmp=lambda d: self.cleanups.append(d),
+            update_ytdlp=self._update,
+            latest_release=self._release,
+            fetch_thumbnail=self._thumb,
+            tool_versions=lambda paths: {"yt-dlp": "2026.12.01", "ffmpeg": "ffmpeg version 9.1",
+                                         "ffprobe": "ffprobe version 9.1", "deno": "deno 2.9.9"},
+            uninstall=self._uninstall,
+            make_runner=self._make_runner,
+            now=lambda: NOW,
+            spawn=lambda fn: fn(),
+        )
+
+    def _install(self, spec, tools_dir, on_progress):
+        on_progress(0.5)
+        if self.install_error is not None:
+            raise self.install_error
+        self.installed.append(spec.name)
+        self.tool_state[spec.name] = True
+        on_progress(1.0)
+
+    def _update(self, paths, channel):
+        self.updates.append(channel)
+        self.log.append("update_ytdlp")
+        return self.update_result
+
+    def _release(self, repo):
+        self.release_calls += 1
+        return self.release
+
+    def _thumb(self, url, dest_dir, ffmpeg):
+        self.thumbs.append(url)
+        return dest_dir / "thumb.jpg"
+
+    def _uninstall(self, remove_data):
+        self.log.append("uninstall")
+        self.uninstall_calls.append(remove_data)
+        return []
+
+    def _make_runner(self, tools, download_dir, index, pattern):
+        runner = FakeRunner(self.log, tools, download_dir, index, pattern)
+        self.runners.append(runner)
+        return runner
+
+    def controller(self) -> WindowController:
+        return WindowController(self.view, self.resolve, self.paths, self.services)
+
+    def started(self) -> WindowController:
+        c = self.controller()
+        c.start()
+        c.on_timer()
+        return c
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Env(tmp_path, Settings(check_updates_on_launch=False))
+
+
+def import_ready(c, env, spec=None, info=None, notes=()):
+    """Queue a download and push it straight to IMPORT_READY with an output file."""
+    c.download(URL, False, "", "")
+    job = env.runners[-1].jobs[-1]
+    if spec is not None:
+        job.spec = spec
+    job.info = info or vinfo()
+    job.notes = list(notes)
+    job.output = env.paths.default_download_dir / "Clip [abc].mp4"
+    job.state = JobState.IMPORT_READY
+    return job
+
+
+# --- start-up and tools set-up --------------------------------------------------------
+
+
+def test_start_with_tools_ok_is_ready_with_defaults(env):
+    c = env.started()
+    assert env.view.ready is True
+    assert env.view.settings_applied == ("video", "wav", False)
+    assert env.view.qualities == ([1080, 720, 480, 360], 1080)
+    assert env.view.status == "Ready"
+    assert env.installed == []
+    root, selected = env.view.bins
+    assert root.name == "Master" and selected == ("Master", "Footage")
+    assert c.tools_ready
+
+
+def test_missing_tools_run_set_up_then_ready(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False),
+              tool_state={"yt-dlp": True, "ffmpeg": False, "ffprobe": False, "deno": True})
+    c = env.controller()
+    c.start()
+    assert env.view.ready is False
+    c.on_timer()
+    assert env.installed == ["ffmpeg", "ffprobe"]
+    assert env.cleanups == [env.paths.tools_dir]
+    assert any(s.startswith("Setting up") and "ffmpeg (1 of 2)" in s for s in env.view.statuses)
+    assert env.view.ready is True and env.view.status == "Ready"
+
+
+def test_set_up_failure_is_reported_and_cleans_up(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False),
+              tool_state={"yt-dlp": False, "ffmpeg": True, "ffprobe": True, "deno": True})
+    env.install_error = ToolInstallError("The yt-dlp download failed its checksum.")
+    c = env.started()
+    assert env.view.ready is False
+    assert env.view.status.startswith(tools_flow.STATUS_SETUP_FAILED)
+    assert "checksum" in env.view.status
+    assert env.cleanups == [env.paths.tools_dir]
+    assert not c.tools_ready
+
+
+def test_actions_refused_until_tools_ready(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False))
+    c = env.controller()
+    c.start()  # check result not drained yet
+    c.download(URL, False, "", "")
+    assert ctl_mod.STATUS_NOT_READY in env.view.status
+    assert env.runners == []
+
+
+# --- import pipeline ------------------------------------------------------------------
+
+
+def test_import_ready_job_is_imported_tagged_placed_and_marked(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, add_to_timeline=True,
+                                 bin_path=["Master", "Downloads"]))
+    c = env.started()
+    job = import_ready(c, env)
+    c.on_timer()
+    folder, paths = env.pool.imported[-1]
+    assert folder is env.downloads and paths == [str(job.output)]
+    item = env.pool.import_result[0]
+    assert item.metadata["Description"] == "Clip"
+    assert "Source: https://www.youtube.com/watch?v=abc" in item.metadata["Comments"]
+    assert env.pool.appended and env.pool.appended[-1][0]["mediaPoolItem"] is item
+    assert env.pool.current is env.footage  # user's bin restored
+    assert job.state is JobState.DONE
+    assert c.row_note(job) == "Imported to Master › Downloads"
+
+
+def test_import_notes_and_timeline_message_show_in_status_and_row(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, add_to_timeline=True))
+    env.project.timeline = None
+    c = env.started()
+    job = import_ready(c, env, notes=[NOTE_NO_H264])
+    c.on_timer()
+    assert NOTE_NO_H264 in env.view.status and NO_TIMELINE in env.view.status
+    assert NO_TIMELINE in c.row_note(job)
+    assert job.state is JobState.DONE
+
+
+def test_import_failure_is_reported_and_not_retried(env):
+    env.pool.import_result = []
+    c = env.started()
+    job = import_ready(c, env)
+    c.on_timer()
+    c.on_timer()
+    assert len(env.pool.imported) == 1
+    assert "couldn't import" in env.view.status.lower()
+    assert job.state is JobState.DONE
+
+
+def test_import_exception_never_escapes_timer(env):
+    env.pool.import_error = RuntimeError("resolve exploded")
+    c = env.started()
+    import_ready(c, env)
+    c.on_timer()
+    assert "couldn't import" in env.view.status.lower()
+
+
+def test_metadata_failure_is_a_note(env):
+    env.pool.import_result = [FakeMediaPoolItem(metadata_ok=False)]
+    c = env.started()
+    import_ready(c, env)
+    c.on_timer()
+    assert METADATA_FAILED in env.view.status
+
+
+def test_no_project_open_keeps_file_and_says_so(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False), project=None)
+    c = env.started()
+    assert env.view.bins == (None, None)
+    job = import_ready(c, env)
+    c.on_timer()
+    assert "No project is open" in env.view.status
+    assert job.state is JobState.DONE
+
+
+def test_audio_job_is_placed_on_audio_tracks_only(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, add_to_timeline=True))
+    c = env.started()
+    spec = JobSpec(URL, Preset.AUDIO, 1080, "wav", None, "dnxhr")
+    import_ready(c, env, spec=spec)
+    c.on_timer()
+    assert env.pool.appended[-1][0]["mediaType"] == 2
+
+
+# --- bins -----------------------------------------------------------------------------
+
+
+def test_saved_bin_missing_shows_fallback_notice_and_imports_to_current(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, bin_path=["Master", "Gone"]))
+    c = env.started()
+    assert MISSING_BIN_NOTICE in env.view.status
+    assert env.view.bins[1] == ("Master", "Footage")
+    import_ready(c, env)
+    c.on_timer()
+    assert env.pool.imported[-1][0] is env.footage
+    assert load_settings(env.paths.settings).bin_path == ["Master", "Gone"]  # kept for later
+
+
+def test_bins_refresh_on_window_activation(env):
+    c = env.started()
+    env.root.subfolders.append(FakeFolder("New"))
+    c.window_activated()
+    names = [child.name for child in env.view.bins[0].children]
+    assert names == ["Footage", "Downloads", "New"]
+
+
+def test_select_bin_is_saved(env):
+    c = env.started()
+    c.select_bin(("Master", "Downloads"))
+    assert load_settings(env.paths.settings).bin_path == ["Master", "Downloads"]
+
+
+def test_new_bin_created_under_selected_and_selected(env):
+    c = env.started()
+    c.select_bin(("Master", "Downloads"))
+    c.new_bin("  Clips ")
+    assert [f.GetName() for f in env.downloads.subfolders] == ["Clips"]
+    assert load_settings(env.paths.settings).bin_path == ["Master", "Downloads", "Clips"]
+    assert env.view.bins[1] == ("Master", "Downloads", "Clips")
+
+
+def test_new_bin_needs_a_name(env):
+    c = env.started()
+    c.new_bin("   ")
+    assert bin_picker.STATUS_BIN_NAME in env.view.status
+    assert env.pool.add_calls == 0
+
+
+# --- settings -------------------------------------------------------------------------
+
+
+def test_every_setting_change_is_saved(env):
+    c = env.started()
+    c.set_preset("audio")
+    assert env.view.audio_controls is True
+    c.set_audio_format("mp3")
+    c.set_quality(720)
+    c.set_add_to_timeline(True)
+    c.update_setting("ytdlp_channel", "nightly")
+    c.update_setting("best_codec", "prores")
+    c.update_setting("check_updates_on_launch", False)
+    c.update_setting("download_dir", "  ")
+    c.update_setting("filename_pattern", "")
+    s = load_settings(env.paths.settings)
+    assert (s.preset, s.audio_format, s.quality, s.add_to_timeline) == ("audio", "mp3", 720, True)
+    assert (s.ytdlp_channel, s.best_codec) == ("nightly", "prores")
+    assert s.check_updates_on_launch is False
+    assert s.download_dir is None and s.filename_pattern == "{title} [{id}]"
+
+
+def test_unknown_setting_rejected(env):
+    c = env.started()
+    with pytest.raises(KeyError):
+        c.update_setting("last_ytdlp_check", "x")
+
+
+def test_download_folder_change_applies_to_next_batch(env, tmp_path):
+    c = env.started()
+    c.download(URL, False, "", "")
+    assert env.runners[0].download_dir == env.paths.default_download_dir
+    c.update_setting("download_dir", str(tmp_path / "Media"))
+    env.runners[0].jobs[0].state = JobState.DONE
+    c.download(URL2, False, "", "")
+    assert env.runners[-1].download_dir == tmp_path / "Media"
+    assert "shutdown" in env.log  # the idle old runner was cleaned up
+
+
+# --- fetch and download ---------------------------------------------------------------
+
+
+def test_fetch_single_link_fills_preview_qualities_thumbnail_and_range(env):
+    c = env.started()
+    c.fetch(URL)
+    fetch = env.runners[0].fetches[0]
+    assert env.view.status == "Fetching info…"
+    fetch.info, fetch.state = vinfo(heights=(2160, 1080, 720)), JobState.DONE
+    c.on_timer()
+    assert env.view.thumbnail is None  # placeholder until the worker's result is drained
+    c.on_timer()
+    assert env.view.preview == ("Clip", "Chan · 2:00 · up to 2160p")
+    assert env.view.qualities == ([2160, 1080, 720], 1080)
+    assert env.view.time_range == (True, "", "00:00:00", "00:02:00")
+    assert env.thumbs == ["https://i.ytimg.com/t.jpg"]
+    assert env.view.thumbnail.name == "thumb.jpg"
+    assert env.view.status == "Ready"
+
+
+def test_fetch_failure_shows_message(env):
+    c = env.started()
+    c.fetch(URL)
+    fetch = env.runners[0].fetches[0]
+    fetch.state, fetch.error = JobState.FAILED, UserError(ErrorKind.LIVE, "Live not yet.")
+    c.on_timer()
+    assert "Live not yet." in env.view.status
+
+
+def test_fetch_several_links_queues_rows_and_disables_time_range(env):
+    c = env.started()
+    c.fetch(f"{URL}\n{URL2}")
+    assert env.view.time_range[:2] == (False, TIME_RANGE_DISABLED_TOOLTIP)
+    first = env.runners[0].fetches[0]
+    assert first.spec.url == URL and len(env.runners[0].fetches) == 1  # one at a time
+    first.info, first.state = vinfo(heights=(720,)), JobState.DONE
+    c.on_timer()
+    second = env.runners[0].fetches[1]
+    assert second.spec.url == URL2
+    second.info, second.state = vinfo("def", "Other", heights=(1440,)), JobState.DONE
+    c.on_timer()
+    assert env.view.queue == [("Clip", "Ready"), ("Other", "Ready")]
+    assert env.view.qualities == ([1440, 720], 720)
+
+
+def test_playlist_links(env):
+    c = env.started()
+    c.fetch(URL + "&list=PL1")
+    assert PLAYLIST_NOTICE in env.view.status
+    c.fetch("https://www.youtube.com/playlist?list=PL1")
+    assert PLAYLIST_ONLY_MESSAGE in env.view.status
+    assert len(env.runners[0].fetches) == 1
+
+
+def test_download_uses_settings_and_fetched_info(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False, preset="best", quality=1440,
+                                 audio_format="mp3"))
+    c = env.started()
+    c.fetch(URL)
+    fetch = env.runners[0].fetches[0]
+    fetch.info, fetch.state = vinfo(heights=(2160, 1440)), JobState.DONE
+    c.on_timer()
+    c.download(URL, True, "0:10", "1:00")
+    job = env.runners[0].jobs[0]
+    assert job.info is fetch.info
+    assert job.spec == JobSpec(URL, Preset.BEST, 1440, "mp3", (10.0, 60.0), default_best_codec())
+
+
+def test_download_rejects_bad_time_range(env):
+    c = env.started()
+    c.fetch(URL)
+    fetch = env.runners[0].fetches[0]
+    fetch.info, fetch.state = vinfo(duration=30.0), JobState.DONE
+    c.on_timer()
+    c.download(URL, True, "0:10", "1:00")
+    assert "past the end" in env.view.status
+    c.download(URL, True, "abc", "1:00")
+    assert ctl_mod.STATUS_BAD_TIME in env.view.status
+    assert env.runners[0].jobs == []
+
+
+def test_download_needs_a_link(env):
+    c = env.started()
+    c.download("   ", False, "", "")
+    assert ctl_mod.STATUS_PASTE in env.view.status
+
+
+def test_status_and_progress_while_downloading(env):
+    c = env.started()
+    c.download(f"{URL} {URL2}", False, "", "")
+    first, second = env.runners[0].jobs
+    first.state, first.fraction, first.message = JobState.DOWNLOADING, 0.64, "Downloading"
+    c.on_timer()
+    assert env.view.status == "Downloading 1 of 2 · 64%"
+    assert env.view.progress == 0.64 and env.view.cancel_enabled
+    assert env.view.queue == [(URL, "Downloading 64%"), (URL2, "Queued")]
+
+
+def test_cancel_shows_cancelling_first_then_cancels_batch(env):
+    c = env.started()
+    c.download(f"{URL} {URL2}", False, "", "")
+    first, second = env.runners[0].jobs
+    first.state = JobState.DOWNLOADING
+    c.on_timer()
+    c.cancel()
+    assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("cancel_current")
+    assert first.state is JobState.CANCELLED and second.state is JobState.CANCELLED
+    assert not env.view.cancel_enabled
+
+
+# --- updates --------------------------------------------------------------------------
+
+
+def test_update_check_runs_when_due_and_stamps_time(tmp_path):
+    env = Env(tmp_path, Settings(ytdlp_channel="nightly"))
+    env.started()
+    assert env.updates == ["nightly"] and env.release_calls == 1
+    assert env.view.update_link == "https://example.invalid/release"
+    assert load_settings(env.paths.settings).last_ytdlp_check == NOW.isoformat()
+
+
+def test_update_check_skipped_when_checked_recently(tmp_path):
+    recent = (NOW - timedelta(hours=2)).isoformat()
+    env = Env(tmp_path, Settings(last_ytdlp_check=recent))
+    env.started()
+    assert env.updates == [] and env.release_calls == 0
+
+
+def test_update_check_skipped_when_turned_off(tmp_path):
+    env = Env(tmp_path, Settings(check_updates_on_launch=False))
+    env.started()
+    assert env.updates == [] and env.release_calls == 0
+
+
+def test_no_update_link_when_release_not_newer(tmp_path):
+    env = Env(tmp_path, Settings())
+    env.release = ("v0.0.1", "https://example.invalid/old")
+    env.started()
+    assert env.view.update_link is None
+
+
+def test_failed_update_does_not_stamp(tmp_path):
+    env = Env(tmp_path, Settings())
+    env.update_result = (1, "ERROR: no network")
+    env.started()
+    assert load_settings(env.paths.settings).last_ytdlp_check is None
+
+
+def test_manual_update_reports_result(env):
+    c = env.started()
+    env.update_result = (0, "Updating to stable@2026.12.10\nUpdated yt-dlp to stable@2026.12.10")
+    c.update_ytdlp()
+    c.on_timer()
+    assert "Updated yt-dlp to stable@2026.12.10" in env.view.status
+    assert load_settings(env.paths.settings).last_ytdlp_check == NOW.isoformat()
+
+
+def test_manual_update_refused_while_downloading(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    c.update_ytdlp()
+    assert env.updates == []
+    assert ctl_mod.STATUS_BUSY_UPDATE in env.view.status
+
+
+# --- repair, close, uninstall, diagnostics ----------------------------------------------
+
+
+def test_repair_stops_jobs_then_reinstalls_everything(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    c.repair_tools()
+    assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("shutdown")
+    c.on_timer()
+    assert env.installed == list(TOOLS)
+    assert env.cleanups == [env.paths.tools_dir]
+    assert env.view.ready is True
+    c.download(URL2, False, "", "")
+    assert len(env.runners) == 2  # fresh runner after repair
+
+
+def test_close_shuts_runner_down(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    env.runners[0].jobs[0].state = JobState.DOWNLOADING
+    c.close()
+    assert env.log.index(("flush", ctl_mod.STATUS_CANCELLING)) < env.log.index("shutdown")
+
+
+def test_close_without_runner_is_fine(env):
+    c = env.started()
+    c.close()
+    assert "shutdown" not in env.log
+
+
+def test_uninstall_shuts_down_and_closes_log_before_removing(env):
+    c = env.started()
+    c.download(URL, False, "", "")
+    message = c.uninstall(True, lambda: env.log.append("close_log"))
+    assert env.log[-3:] == ["shutdown", "close_log", "uninstall"]
+    assert env.uninstall_calls == [True]
+    assert message == ctl_mod.UNINSTALLED
+
+
+def test_uninstall_error_is_reported(env):
+    def boom(remove_data):
+        raise OSError("in use")
+
+    env.services.uninstall = boom
+    c = env.started()
+    message = c.uninstall(False, lambda: None)
+    assert "in use" in message
+
+
+def test_copy_diagnostics_copies_and_saves(env):
+    env.paths.logs_dir.mkdir(parents=True)
+    (env.paths.logs_dir / "resolve-fetch.log").write_text(
+        "\n".join(f"line {i}" for i in range(300)), encoding="utf-8")
+    c = env.started()
+    c.copy_diagnostics()
+    c.on_timer()
+    text = env.view.clipboard[-1]
+    assert "DaVinci Resolve Studio 21.2.1.0" in text
+    assert "ffmpeg version 9.1" in text and "deno 2.9.9" in text
+    assert "line 299" in text and "line 99" not in text
+    saved = env.paths.logs_dir / "diagnostics.txt"
+    assert saved.read_text(encoding="utf-8") == text
+    assert "copied" in env.view.status.lower()
+
+
+def test_copy_diagnostics_falls_back_to_file_message(env):
+    env.view.clipboard_ok = False
+    c = env.started()
+    c.copy_diagnostics()
+    c.on_timer()
+    assert str(env.paths.logs_dir / "diagnostics.txt") in env.view.status
+
+
+def test_import_ready_without_output_is_reported_once(env):
+    c = env.started()
+    job = import_ready(c, env)
+    job.output = None
+    c.on_timer()
+    c.on_timer()
+    assert job.state is JobState.DONE and env.pool.imported == []
+    assert "couldn't import" in env.view.status.lower()
+
+
+def test_unexpected_import_error_still_marks_job(env, monkeypatch):
+    def boom(*args):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(ctl_mod, "import_job", boom)
+    c = env.started()
+    job = import_ready(c, env)
+    c.on_timer()
+    assert job.state is JobState.DONE

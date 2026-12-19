@@ -1,5 +1,95 @@
 # Manual test checklist
 
+Run in DaVinci Resolve Studio 21.x on Windows and on macOS. Mark each item `[x]` when it
+passes and add a short note (date, OS, Resolve version) for anything that fails. Watch Resolve
+throughout: it must never freeze (playback, scrubbing and menus stay responsive) during any item.
+
+Results — Windows: _not yet run_ · macOS: _not yet run_
+
+## Setup
+
+- [ ] Install for development: `python scripts/dev_install.py` (or the installer), restart
+      Resolve, open Workspace › Scripts › Resolve Fetch. The window opens with Resolve's own
+      look (no custom colours or fonts) and the defaults: preset Video (Resolve-ready), quality
+      1080p, Audio as WAV (disabled), Time range off and collapsed, bin = Media Pool's current
+      bin, Add to timeline off.
+- [ ] Running the script a second time while the window is open brings the existing window to
+      the front instead of opening another.
+
+## Window and downloads
+
+- [ ] **Fresh install, no tools:** delete the app-data `bin` folder (`%LOCALAPPDATA%\ResolveFetch\bin`
+      / `~/Library/Application Support/ResolveFetch/bin`) and open the window. The status line
+      shows "Setting up · downloading … (n of 4)" with a moving text progress bar, then "Ready";
+      no `.tmp` folder is left in `bin`. With the network unplugged the set-up fails with a
+      plain message pointing to Settings › Repair tools.
+- [ ] **Single YouTube link, each preset:** paste a link, press Fetch: thumbnail, title and
+      "Channel · mm:ss · up to NNNNp" appear; Quality lists only heights the video offers.
+      Download with Video (Resolve-ready) → `.mp4` H.264/AAC; Best quality → `.mov`; Audio WAV
+      → `.wav`; Audio MP3 → `.mp3`. Each imports into the chosen bin and plays.
+- [ ] **4K Best quality:** a 2160p video at 2160p → ProRes 422 `.mov` on Mac / DNxHR HQ `.mov` on
+      Windows; the size estimate shows before download; it imports and plays smoothly.
+- [ ] Choosing above 1080p with Video (Resolve-ready) switches to Best quality and says why.
+- [ ] **Time range:** tick Time range, set In `0:30` and Out `1:00` → the clip is 30 s long
+      (check in the Media Pool). Out past the end, Out before In and `abc` show plain messages.
+- [ ] **Two links:** paste two links (space or newline separated), Fetch → a queue list shows
+      both titles; Time range is disabled with the tooltip "Time range works with one link at a
+      time."; Download runs them one after another ("Downloading 1 of 2 · NN%").
+- [ ] **Playlist link** (`watch?v=…&list=…`): only the linked video downloads and the status line
+      says so. A playlist page (`/playlist?list=…`) is refused with a plain message.
+- [ ] **Bin picker:** the tree shows the Media Pool bins; select a bin → the clip lands there
+      and your own current bin in the Media Pool does not change. "+ New Bin" creates a sub-bin
+      under the selected one (no duplicate when the name exists) and selects it. Refresh and
+      switching back to the window pick up bins added in Resolve.
+- [ ] **Saved-bin fallback:** pick a bin, switch to another project that lacks it, go back to the
+      window → "Your saved bin wasn't found in this project — using the current bin." and the
+      clip goes to the current bin; returning to the first project uses the saved bin again.
+- [ ] **Add to timeline at playhead:** with a timeline open, the clip lands at the playhead on
+      the first free video/audio track (new tracks added when busy); Audio preset uses audio
+      tracks only; with no timeline open it imports only and says so.
+- [ ] **Metadata:** the imported clip shows Description = title, Comments = "Source: <url> ·
+      <uploader> · uploaded <date> · downloaded <date>", Keywords = uploader.
+- [ ] **Cancel mid-download:** the status shows "Cancelling…", the download stops, queued links
+      are cancelled, and no partial files remain in the download folder (`.partial`).
+- [ ] **Close the window mid-download:** the window closes within a few seconds; Task Manager
+      / Activity Monitor shows no leftover yt-dlp, ffmpeg or deno processes; no partial files.
+- [ ] **Update yt-dlp:** the button shows "Updating yt-dlp…" then yt-dlp's result line; it is
+      refused with a message while a download runs. On launch the check runs at most once per
+      day (Settings › Check for yt-dlp updates on launch); "Update available" appears only when
+      a newer add-on release exists and opens the release page.
+- [ ] **Repair:** Settings › Repair tools during a download cancels it, reinstalls all four tools
+      with progress, and returns to "Ready".
+- [ ] **Copy diagnostics:** Help › Copy diagnostics → paste into a text editor: add-on, Resolve,
+      yt-dlp, ffmpeg, ffprobe, Deno, OS versions and the last 200 log lines. The same text is in
+      `logs/diagnostics.txt`. Help › Open log folder opens the folder with `resolve-fetch.log`.
+- [ ] **Settings:** every field (download folder + Browse…, file name pattern, update check,
+      yt-dlp channel, Best quality format) is remembered after closing and reopening the window.
+      About shows version, licence, credits and the disclaimer.
+- [ ] **Uninstall:** Settings › Uninstall… → confirm (without, then on a second install with
+      "Also remove downloaded tools and settings") → the menu entry and app folder are gone after
+      restarting Resolve; with the box ticked the whole `ResolveFetch` app-data folder is gone;
+      downloaded media is kept.
+- [ ] **Non-YouTube link** (e.g. a public Vimeo video): best-effort download and import works,
+      or a plain error is shown.
+- [ ] **Live link** (a live stream or upcoming premiere): "Live streams and premieres aren't
+      supported yet." and nothing hangs.
+- [ ] **Resolve never freezes** during any item above.
+
+## UIManager calls to confirm (used without a live run)
+
+These follow Resolve's UIManager conventions but could not be exercised automatically:
+
+- [ ] Timer ticks arrive (`ui.Timer` + `Timeout`, registered on both dispatcher and window):
+      the progress bar and status update while downloading.
+- [ ] Tree items: `NewItem`, `Text[0]`, `AddChild`, `Expanded`, `Selected`, `Parent()` and the
+      `ItemClicked` event (bin picker selection is saved).
+- [ ] `ui.Icon({"File": …})` shows the PNG/JPEG thumbnail and the placeholder.
+- [ ] `fusion.SetClipboard(text)` puts plain text on the system clipboard (if not, the status
+      line names `diagnostics.txt` instead).
+- [ ] `fusion.RequestDir` opens a folder picker from Settings › Browse….
+- [ ] `Label.Repaint()` shows "Cancelling…" before the window waits for processes to stop.
+- [ ] `IsActiveWindow()` refreshes the bin tree when switching back to the window.
+
 ## Pending owner verification
 
 ### Task 10: Resolve adapter against real Resolve Studio (plan Step 5, deferred)
@@ -15,3 +105,9 @@ Run in a throwaway project with a test timeline open, using a short local media 
 - [ ] `timelineFrameRate` (e.g. "23.976", "29.97 DF" projects) and `timelineDropFrameTimecode` read as assumed; drop-frame playhead maps to the right frame.
 - [ ] With no timeline open, the "No timeline is open" message is returned and the clip stays in the bin.
 - [ ] Delete the test bin, clips and timeline afterwards.
+
+### Task 12: window in real Resolve Studio (plan Steps 3–4, deferred)
+
+- [ ] Run `python scripts/dev_install.py` (it overwrites `<Scripts>/Utility/Resolve Fetch.py` and
+      `<app data>/app`), open Workspace › Scripts › Resolve Fetch, then work through the
+      Setup, Window and downloads, and UIManager sections above on Windows; record results.

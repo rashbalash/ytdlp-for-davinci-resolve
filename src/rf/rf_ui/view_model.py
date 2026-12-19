@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+import weakref
+from urllib.parse import parse_qs, urlsplit
+
+from rf_engine import config
 from rf_engine.convert import estimate_for_quality
 from rf_engine.jobs import Job, JobState
 from rf_engine.media import VideoInfo
 from rf_engine.presets import Preset
 
 TIME_RANGE_DISABLED_TOOLTIP = "Time range works with one link at a time."
+PLAYLIST_NOTICE = "Playlist link: only the linked video will be downloaded."
+PLAYLIST_ONLY_MESSAGE = (
+    "Playlist pages aren't supported yet. Open one video and copy its link instead."
+)
 DEFAULT_QUALITIES = [1080, 720, 480, 360]
+
+DISCLAIMER = (
+    "Not affiliated with Blackmagic Design or YouTube. Only download content you own or have "
+    "permission to use; respect copyright and the platform's terms."
+)
 
 _ACTIVE_VERBS = {
     JobState.FETCHING: "Fetching",
@@ -59,6 +72,45 @@ def status_line(jobs: list[Job]) -> str:
     return text
 
 
+def playlist_kind(url: str) -> str | None:
+    """'video' for a video link inside a playlist, 'playlist' for a playlist page, else None."""
+    parts = urlsplit(url)
+    query = parse_qs(parts.query)
+    if parts.path.rstrip("/").endswith("/playlist"):
+        return "playlist"
+    if "list" in query:
+        return "video"
+    return None
+
+
+def text_bar(fraction: float, width: int = 20) -> str:
+    filled = round(max(0.0, min(1.0, fraction)) * width)
+    return "█" * filled + "▒" * (width - filled)
+
+
+_ROW_STATES = {
+    JobState.QUEUED: "Queued",
+    JobState.FETCHING: "Fetching info",
+    JobState.IMPORT_READY: "Importing",
+    JobState.DONE: "Done",
+    JobState.CANCELLED: "Cancelled",
+}
+
+
+def job_row(job: Job, note: str | None, fraction: float) -> tuple[str, str]:
+    """(title, status) for a queue row; note (e.g. an import result) replaces "Done"."""
+    title = job.info.title if job.info else job.spec.url
+    if job.state is JobState.FAILED:
+        status = job.error.message if job.error else "Failed"
+    elif job.state in (JobState.DOWNLOADING, JobState.CONVERTING):
+        status = f"{_ACTIVE_VERBS[job.state]} {round(fraction * 100)}%"
+    elif job.state is JobState.DONE and note:
+        status = note
+    else:
+        status = _ROW_STATES[job.state]
+    return title, status
+
+
 def size_hint(preset: Preset, codec: str, info: VideoInfo | None, quality: int) -> str | None:
     if preset is not Preset.BEST or not info or not info.duration:
         return None
@@ -94,13 +146,30 @@ class ProgressSmoother:
     """
 
     def __init__(self) -> None:
-        self._seen: dict[int, tuple[JobState, str, float]] = {}
+        # Keyed by the job itself (weakly), so a finished job's entry goes away with it and
+        # a new job can never pick up an old one's progress through a reused id().
+        self._seen: weakref.WeakKeyDictionary[Job, tuple[JobState, str, float]] = (
+            weakref.WeakKeyDictionary()
+        )
 
     def display(self, job: Job) -> float:
-        key = id(job)
-        previous = self._seen.get(key)
+        previous = self._seen.get(job)
         value = job.fraction
         if previous is not None and previous[:2] == (job.state, job.message):
             value = max(value, previous[2])
-        self._seen[key] = (job.state, job.message, value)
+        self._seen[job] = (job.state, job.message, value)
         return value
+
+
+def about_text() -> str:
+    return "\n".join([
+        f"{config.APP_NAME} {config.VERSION}",
+        f"Copyright 2026 {config.AUTHOR} · Apache License 2.0",
+        "",
+        "Uses yt-dlp (Unlicense; executables GPLv3+), FFmpeg (LGPL/GPL by build) and "
+        "Deno (MIT). They are downloaded separately and keep their own licences.",
+        "",
+        DISCLAIMER,
+        "",
+        f"https://github.com/{config.GITHUB_REPO}",
+    ])

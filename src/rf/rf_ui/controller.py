@@ -1,0 +1,400 @@
+"""Window behaviour without UIManager: the window maps widgets and events onto this class.
+
+Everything here runs on Resolve's UI thread (event and timer callbacks). Slow work goes to
+Background workers, whose results come back through on_timer().
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+
+from rf_engine import tools
+from rf_engine.config import VERSION, default_best_codec
+from rf_engine.jobs import DownloadIndex, Job, JobState
+from rf_engine.presets import JobSpec, Preset
+from rf_engine.settings import Settings, load_settings, save_settings
+from rf_engine.timecode import parse_time, validate_range
+from rf_ui import bin_picker, diagnostics
+from rf_ui.background import Background
+from rf_ui.importer import BIN_SEPARATOR, import_job
+from rf_ui.link_preview import LinkPreview
+from rf_ui.services import AppPaths, Services
+from rf_ui.tools_flow import STATUS_BUSY_SETUP, ToolsFlow
+from rf_ui.view_model import (
+    DEFAULT_QUALITIES,
+    PLAYLIST_NOTICE,
+    PLAYLIST_ONLY_MESSAGE,
+    ProgressSmoother,
+    job_row,
+    parse_urls,
+    playlist_kind,
+    size_hint,
+    status_line,
+)
+
+log = logging.getLogger("resolve_fetch")
+
+STATUS_READY = "Ready"
+STATUS_NOT_READY = "Still setting up — try again in a moment."
+STATUS_CANCELLING = "Cancelling…"
+STATUS_PASTE = "Paste a link first."
+STATUS_BAD_TIME = "Use ss, mm:ss or hh:mm:ss for In and Out."
+STATUS_BUSY_UPDATE = "Wait for the downloads to finish (or cancel them) before updating yt-dlp."
+UNINSTALLED = (
+    "Resolve Fetch was removed. Your downloaded media was kept. "
+    "Restart DaVinci Resolve to update the Scripts menu."
+)
+UNINSTALL_FAILED = "Couldn't remove everything: {error}. Close Resolve and try again."
+DIAGNOSTICS_COPIED = "Diagnostics copied to the clipboard (also saved to {path})."
+DIAGNOSTICS_SAVED = "Diagnostics saved to {path}."
+
+_ACTIVE = (JobState.FETCHING, JobState.DOWNLOADING, JobState.CONVERTING)
+_PENDING = (JobState.QUEUED, *_ACTIVE, JobState.IMPORT_READY)
+_DIALOG_SETTINGS = {
+    "download_dir", "filename_pattern", "check_updates_on_launch", "ytdlp_channel", "best_codec",
+}
+
+
+class WindowController:
+    def __init__(self, view, resolve, paths: AppPaths | None = None,
+                 services: Services | None = None) -> None:
+        self.view = view
+        self.resolve = resolve
+        self.paths = paths or AppPaths.default()
+        self.services = services or Services()
+        self.settings: Settings = load_settings(self.paths.settings)
+        self.tool_paths = tools.tool_paths(self.paths.tools_dir)
+        self.bg = Background(self.services.spawn)
+        self.stop = threading.Event()
+        self.tools = ToolsFlow(self)
+        self._runner = None
+        self._runner_stale = False
+        self._smoother = ProgressSmoother()
+        self._notice: str | None = None
+        self.preview = LinkPreview(self)
+        self._batch: list[Job] = []
+        self._notes: dict[Job, str] = {}
+
+    @property
+    def tools_ready(self) -> bool:
+        return self.tools.ready
+
+    # --- start-up, tools and updates (see ToolsFlow) --------------------------------------
+
+    def start(self) -> None:
+        self.view.apply_settings(self.settings, list(DEFAULT_QUALITIES), self.preview.quality)
+        self.view.set_preset_controls(self._preset() is Preset.AUDIO)
+        self.view.set_time_range(True, "", None, None)
+        self.view.set_ready(False)
+        self.render()
+        self.tools.check()
+
+    def on_tools_ready(self) -> None:
+        self.refresh_bins()
+
+    def repair_tools(self) -> None:
+        if self.tools.busy:
+            self.notify(STATUS_BUSY_SETUP)
+            return
+        self._shutdown_runner()
+        self._runner = None
+        self.tools.install(self.tools.all_names())
+
+    def update_ytdlp(self) -> None:
+        if not self.tools.ready or self.tools.busy:
+            self.notify(STATUS_BUSY_SETUP if self.tools.busy else STATUS_NOT_READY)
+        elif self._busy():
+            self.notify(STATUS_BUSY_UPDATE)
+        else:
+            self.tools.update_ytdlp(manual=True)
+
+    # --- links, fetch and download --------------------------------------------------------
+
+    def _accept_links(self, text: str) -> list[str] | None:
+        if not self.tools.ready:
+            self.notify(STATUS_NOT_READY)
+            return None
+        urls = parse_urls(text)
+        notices = []
+        if any(playlist_kind(u) == "playlist" for u in urls):
+            notices.append(PLAYLIST_ONLY_MESSAGE)
+            urls = [u for u in urls if playlist_kind(u) != "playlist"]
+        elif not urls:
+            notices.append(STATUS_PASTE)
+        if any(playlist_kind(u) == "video" for u in urls):
+            notices.append(PLAYLIST_NOTICE)
+        self._notice = " ".join(notices) or None
+        if not urls:
+            self.render()
+        return urls or None
+
+    def fetch(self, text: str) -> None:
+        urls = self._accept_links(text)
+        if urls is None:
+            return
+        self.preview.start(urls)
+        self.render()
+
+    def download(self, text: str, range_on: bool, in_text: str, out_text: str) -> None:
+        urls = self._accept_links(text)
+        if urls is None:
+            return
+        section = None
+        if range_on and len(urls) == 1:
+            section = self._section(urls[0], in_text, out_text)
+            if section is None:
+                self.render()
+                return
+        runner = self.ensure_runner()
+        if not self._busy():
+            self._batch, self._notes = [], {}
+        codec = self.settings.best_codec or default_best_codec()
+        for url in urls:
+            spec = JobSpec(url, self._preset(), self.preview.quality,
+                           self.settings.audio_format, section, codec)
+            self._batch.append(runner.add(spec, self.preview.infos.get(url)))
+        self.render()
+
+    def _section(self, url: str, in_text: str, out_text: str) -> tuple[float, float] | None:
+        try:
+            start, end = parse_time(in_text), parse_time(out_text)
+        except ValueError:
+            self._notice = STATUS_BAD_TIME
+            return None
+        info = self.preview.infos.get(url)
+        problem = validate_range(start, end, info.duration if info else None)
+        if problem:
+            self._notice = problem
+            return None
+        return start, end
+
+    def cancel(self) -> None:
+        if not self._busy():
+            return
+        self._show_now(STATUS_CANCELLING)
+        for job in self._batch:
+            if job.state is JobState.QUEUED:
+                job.state = JobState.CANCELLED
+        if self._runner is not None:
+            self._runner.cancel_current()
+        self.render()
+
+    # --- timer and import -----------------------------------------------------------------
+
+    def on_timer(self) -> None:
+        """Called every 200 ms on the UI thread."""
+        try:
+            self.bg.drain()
+            if self._runner is not None and not self.tools.updating:
+                self._runner.tick()
+                problem = self.preview.check()
+                if problem:
+                    self._notice = problem
+                self._import_ready_jobs()
+            self.render()
+        except Exception:  # noqa: BLE001 - the timer must keep running
+            log.exception("Timer callback failed")
+
+    def _import_ready_jobs(self) -> None:
+        for job in self._batch:
+            if job.state is not JobState.IMPORT_READY:
+                continue
+            try:
+                result = import_job(bin_picker.current_project(self.resolve), job,
+                                    self.settings.bin_path, self.settings.add_to_timeline,
+                                    date.today())
+            finally:
+                self._runner.mark_imported(job)  # never retried every tick
+            done = ""
+            if result.imported and result.bin_path:
+                done = f"Imported to {BIN_SEPARATOR.join(result.bin_path)}"
+            self._notes[job] = " ".join(filter(None, [done, *result.messages]))
+            if result.messages:
+                self._notice = " ".join(result.messages)
+            if result.imported:
+                self.refresh_bins(show_notice=False)
+
+    def row_note(self, job: Job) -> str | None:
+        return self._notes.get(job)
+
+    # --- bins -----------------------------------------------------------------------------
+
+    def refresh_bins(self, show_notice: bool = True) -> None:
+        tree, selected, notice = bin_picker.read_bins(self.resolve, self.settings.bin_path)
+        self.view.set_bins(tree, selected.path if selected else None)
+        if notice and show_notice:
+            self._notice = notice
+        self.render()
+
+    def window_activated(self) -> None:
+        self.refresh_bins()
+
+    def select_bin(self, path: tuple[str, ...]) -> None:
+        self.settings.bin_path = list(path)
+        self.save_settings()
+
+    def new_bin(self, name: str) -> None:
+        path, problem = bin_picker.add_bin(self.resolve, self.settings.bin_path, name)
+        if problem:
+            self.notify(problem)
+            return
+        self.select_bin(path)
+        self.refresh_bins()
+
+    # --- settings -------------------------------------------------------------------------
+
+    def _preset(self) -> Preset:
+        try:
+            return Preset(self.settings.preset)
+        except ValueError:
+            return Preset.VIDEO
+
+    def set_preset(self, value: str) -> None:
+        self.settings.preset = Preset(value).value
+        self.save_settings()
+        self.view.set_preset_controls(self._preset() is Preset.AUDIO)
+        self.update_size_hint()
+
+    def set_quality(self, height: int) -> None:
+        self.preview.quality = self.settings.quality = int(height)
+        self.save_settings()
+        self.update_size_hint()
+
+    def set_audio_format(self, value: str) -> None:
+        self.settings.audio_format = value
+        self.save_settings()
+
+    def set_add_to_timeline(self, on: bool) -> None:
+        self.settings.add_to_timeline = bool(on)
+        self.save_settings()
+
+    def update_setting(self, name: str, value) -> None:
+        """Settings dialog fields; saved immediately."""
+        if name not in _DIALOG_SETTINGS:
+            raise KeyError(name)
+        if name == "download_dir":
+            value = str(value).strip() or None
+        elif name == "filename_pattern":
+            value = str(value).strip() or Settings.filename_pattern
+        setattr(self.settings, name, value)
+        if name in ("download_dir", "filename_pattern"):
+            self._runner_stale = True
+        self.save_settings()
+        self.update_size_hint()
+
+    def save_settings(self) -> None:
+        try:
+            save_settings(self.settings, self.paths.settings)
+        except OSError:
+            log.warning("Couldn't save settings to %s", self.paths.settings, exc_info=True)
+
+    def update_size_hint(self) -> None:
+        codec = self.settings.best_codec or default_best_codec()
+        self.view.set_size_hint(size_hint(self._preset(), codec, self.preview.single_info(),
+                                          self.preview.quality))
+
+    # --- runner ---------------------------------------------------------------------------
+
+    def ensure_runner(self):
+        if self._runner is not None and self._runner_stale and not self._busy():
+            self._runner.shutdown()
+            self._runner = None
+        if self._runner is None:
+            folder = self.settings.download_dir
+            download_dir = Path(folder) if folder else self.paths.default_download_dir
+            self._runner = self.services.make_runner(
+                self.tool_paths, download_dir, DownloadIndex.load(self.paths.index),
+                self.settings.filename_pattern)
+            self._runner_stale = False
+        return self._runner
+
+    def _active_job(self) -> Job | None:
+        return next((j for j in self._batch if j.state in _ACTIVE), None)
+
+    def _busy(self) -> bool:
+        return any(j.state in _PENDING for j in self._batch)
+
+    def _shutdown_runner(self) -> None:
+        if self._runner is None:
+            return
+        if self._busy():
+            self._show_now(STATUS_CANCELLING)
+        self._runner.shutdown()
+
+    # --- help, close, uninstall ---------------------------------------------------------
+
+    def copy_diagnostics(self) -> None:
+        self.bg.run(lambda: self.services.tool_versions(self.tool_paths), self._on_versions)
+
+    def _on_versions(self, versions: dict[str, str]) -> None:
+        try:
+            resolve_version = f"{self.resolve.GetProductName()} {self.resolve.GetVersionString()}"
+        except Exception:  # noqa: BLE001
+            resolve_version = "unknown"
+        tail = diagnostics.log_tail(self.paths.logs_dir / diagnostics.LOG_NAME)
+        text = diagnostics.build_report(VERSION, resolve_version, versions, tail)
+        path = self.paths.logs_dir / diagnostics.DIAGNOSTICS_NAME
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError:
+            log.warning("Couldn't write %s", path, exc_info=True)
+        copied = self.view.copy_to_clipboard(text)
+        self.notify((DIAGNOSTICS_COPIED if copied else DIAGNOSTICS_SAVED).format(path=path))
+
+    def close(self) -> None:
+        """Window is closing: stop workers, kill child processes, remove partial files."""
+        self.stop.set()
+        self._shutdown_runner()
+        self.preview.close()
+
+    def uninstall(self, remove_data: bool, close_log: Callable[[], None]) -> str:
+        """Order matters: stop processes, release the log file, then remove files."""
+        self.close()
+        close_log()
+        try:
+            self.services.uninstall(remove_data)
+        except OSError as exc:
+            return UNINSTALL_FAILED.format(error=exc)
+        return UNINSTALLED
+
+    # --- status ---------------------------------------------------------------------------
+
+    def notify(self, message: str) -> None:
+        self._notice = message
+        self.render()
+
+    def _show_now(self, text: str) -> None:
+        """Show text and repaint before a call that may block (cancelling waits up to ~5 s)."""
+        self.view.set_status(text)
+        self.view.flush()
+
+    def render(self) -> None:
+        text, progress = self._status()
+        if self._notice and not self.tools.busy:
+            text = f"{text}\n{self._notice}"
+        self.view.set_status(text)
+        self.view.set_progress(progress)
+        self.view.set_cancel_enabled(self._busy())
+        self.view.set_queue(self._rows())
+
+    def _status(self) -> tuple[str, float | None]:
+        flow = self.tools.status()
+        if flow is not None:
+            return flow
+        active = self._active_job()
+        if active is not None or (self._busy() and not self.preview.fetching):
+            progress = self._smoother.display(active) if active is not None else None
+            return status_line(self._batch), progress
+        if self.preview.fetching:
+            return self.preview.status(), None
+        return (status_line(self._batch) if self._batch else STATUS_READY), None
+
+    def _rows(self) -> list[tuple[str, str]]:
+        if len(self._batch) > 1:
+            return [job_row(j, self._notes.get(j), j.fraction) for j in self._batch]
+        return self.preview.rows()

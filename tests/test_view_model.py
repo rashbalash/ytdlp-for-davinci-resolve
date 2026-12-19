@@ -122,3 +122,77 @@ def test_smoother_tracks_jobs_independently():
     sm = ProgressSmoother()
     a, b = job(S.DOWNLOADING, 0.8, "Downloading"), job(S.DOWNLOADING, 0.1, "Downloading")
     assert sm.display(a) == 0.8 and sm.display(b) == 0.1
+
+
+def test_smoother_new_job_does_not_inherit_progress_of_a_collected_one():
+    spec = JobSpec("https://x", Preset.VIDEO, 1080, "", None, "")
+    sm = ProgressSmoother()
+    reused = 0
+    for _ in range(50):
+        old = Job(spec, state=S.DOWNLOADING, fraction=0.9, message="Downloading")
+        assert sm.display(old) == 0.9
+        old_id = id(old)
+        del old
+        # CPython usually hands the freed memory (and so the id) to the next Job.
+        new = Job(spec, state=S.DOWNLOADING, fraction=0.1, message="Downloading")
+        reused += id(new) == old_id
+        assert sm.display(new) == 0.1
+    assert reused  # the scenario was actually exercised
+
+
+def test_text_bar():
+    from rf_ui.view_model import text_bar
+
+    assert text_bar(0.0, 10) == "▒" * 10
+    assert text_bar(0.64, 10) == "██████▒▒▒▒"
+    assert text_bar(1.0, 4) == "████"
+    assert text_bar(1.7, 4) == "████" and text_bar(-1, 4) == "▒▒▒▒"
+
+
+def test_playlist_kind():
+    from rf_ui.view_model import playlist_kind
+
+    assert playlist_kind("https://www.youtube.com/watch?v=abc&list=PL1") == "video"
+    assert playlist_kind("https://www.youtube.com/playlist?list=PL1") == "playlist"
+    assert playlist_kind("https://www.youtube.com/watch?v=abc") is None
+    assert playlist_kind("https://vimeo.com/12345") is None
+
+
+def test_job_row():
+    from rf_engine.errors import ErrorKind, UserError
+    from rf_ui.view_model import job_row
+
+    j = job(S.DOWNLOADING, 0.5, "Downloading")
+    assert job_row(j, None, 0.5) == ("https://x", "Downloading 50%")
+    j.info = info()
+    assert job_row(j, None, 0.5)[0] == "T"
+    j.state = S.QUEUED
+    assert job_row(j, None, 0.0)[1] == "Queued"
+    j.state = S.CONVERTING
+    assert job_row(j, None, 0.25)[1] == "Converting 25%"
+    j.state = S.IMPORT_READY
+    assert job_row(j, None, 1.0)[1] == "Importing"
+    j.state = S.DONE
+    assert job_row(j, None, 1.0)[1] == "Done"
+    assert job_row(j, "Imported to Master", 1.0)[1] == "Imported to Master"
+    j.state, j.error = S.FAILED, UserError(ErrorKind.NETWORK, "No internet")
+    assert job_row(j, None, 0.0)[1] == "No internet"
+    j.state = S.CANCELLED
+    assert job_row(j, None, 0.0)[1] == "Cancelled"
+
+
+def test_about_text_has_version_licence_credits_and_disclaimer():
+    from rf_engine import config
+    from rf_ui.view_model import about_text
+
+    text = about_text()
+    assert text.startswith(f"{config.APP_NAME} {config.VERSION}\n")
+    assert f"Copyright 2026 {config.AUTHOR}" in text and "Apache License 2.0" in text
+    for credit in ("yt-dlp (Unlicense; executables GPLv3+)", "FFmpeg (LGPL/GPL by build)",
+                   "Deno (MIT)"):
+        assert credit in text
+    assert (
+        "Not affiliated with Blackmagic Design or YouTube. Only download content you own or "
+        "have permission to use; respect copyright and the platform's terms."
+    ) in text
+    assert f"https://github.com/{config.GITHUB_REPO}" in text

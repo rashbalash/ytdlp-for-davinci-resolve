@@ -141,8 +141,35 @@ class FakeTimeline:
 
 
 class FakeProject:
-    def __init__(self, timeline: FakeTimeline | None):
+    def __init__(self, timeline: FakeTimeline | None, media_pool: FakeMediaPool | None = None):
         self.timeline = timeline
+        self.media_pool = media_pool
 
     def GetCurrentTimeline(self) -> FakeTimeline | None:
         return self.timeline
+
+    def GetMediaPool(self) -> FakeMediaPool | None:
+        return self.media_pool
+
+
+class FakeProjectManager:
+    def __init__(self, project: FakeProject | None):
+        self.project = project
+
+    def GetCurrentProject(self) -> FakeProject | None:
+        return self.project
+
+
+class FakeResolve:
+    def __init__(self, project: FakeProject | None, version: str = "21.2.1.0"):
+        self.manager = FakeProjectManager(project)
+        self.version = version
+
+    def GetProjectManager(self) -> FakeProjectManager:
+        return self.manager
+
+    def GetProductName(self) -> str:
+        return "DaVinci Resolve Studio"
+
+    def GetVersionString(self) -> str:
+        return self.version
