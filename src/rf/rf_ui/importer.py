@@ -16,7 +16,7 @@ from rf_resolve.bins import import_file, resolve_target_bin
 from rf_resolve.metadata import apply_metadata, source_metadata
 from rf_resolve.timeline import PLACE_FAILED, place_at_playhead
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 NO_OUTPUT = "Resolve couldn't import the download: the finished file is missing."
 NO_PROJECT = "No project is open — {name} is saved in {folder}."

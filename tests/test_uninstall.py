@@ -17,11 +17,11 @@ from rf_engine.uninstall import (
 
 def _install(tmp_path, monkeypatch):
     utility = tmp_path / "Scripts" / "Utility"
-    data = tmp_path / "ResolveFetch"
+    data = tmp_path / "YtdlpForResolve"
     monkeypatch.setattr(config, "scripts_utility_dir", lambda: utility)
     monkeypatch.setattr(config, "app_data_dir", lambda: data)
     utility.mkdir(parents=True)
-    entry = utility / "Resolve Fetch.py"
+    entry = utility / "YT-DLP Downloader.py"
     entry.write_text("# entry", encoding="utf-8")
     other = utility / "Someone Else.py"
     other.write_text("# not ours", encoding="utf-8")
@@ -93,7 +93,7 @@ def _inno_install(tmp_path, monkeypatch):
     entry, other, data = _install(tmp_path, monkeypatch)
     (data / "app" / INNO_UNINSTALLER).write_bytes(b"MZ")
     (data / "logs").mkdir()
-    (data / "logs" / "resolve-fetch.log").write_text("x", encoding="utf-8")
+    (data / "logs" / "ytdlp-for-resolve.log").write_text("x", encoding="utf-8")
     monkeypatch.setattr(uninstall_module, "_is_windows", lambda: True)
     return entry, data
 

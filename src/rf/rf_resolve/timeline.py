@@ -47,6 +47,6 @@ def place_at_playhead(project, media_pool, item, duration_s: float, audio_only: 
             info["mediaType"] = 2
         placed = media_pool.AppendToTimeline([info])
     except Exception:
-        logging.getLogger("resolve_fetch").exception("Placing the clip on the timeline failed")
+        logging.getLogger("ytdlp_for_resolve").exception("Placing the clip on the timeline failed")
         return PLACE_FAILED
     return None if placed else PLACE_FAILED

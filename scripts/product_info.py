@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ENTRY = "Resolve Fetch.py"  # repo file name; installed as <APP_NAME>.py
+SOURCE_ENTRY = "YT-DLP Downloader.py"  # repo file name; installed as <APP_NAME>.py
 
 
 def product_info() -> dict[str, str]:

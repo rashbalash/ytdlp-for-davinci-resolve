@@ -25,7 +25,7 @@ from rf_resolve.bins import MISSING_BIN_NOTICE
 from rf_resolve.timeline import NO_TIMELINE
 from rf_ui import bin_picker, tools_flow
 from rf_ui import controller as ctl_mod
-from rf_ui.controller import WindowController
+from rf_ui.controller import NOTE_QUALITY_LOWERED, WindowController
 from rf_ui.importer import METADATA_FAILED
 from rf_ui.services import AppPaths, Services
 from rf_ui.view_model import PLAYLIST_NOTICE, PLAYLIST_ONLY_MESSAGE, TIME_RANGE_DISABLED_TOOLTIP
@@ -808,7 +808,7 @@ def test_uninstall_error_is_reported(env):
 
 def test_copy_diagnostics_copies_and_saves(env):
     env.paths.logs_dir.mkdir(parents=True)
-    (env.paths.logs_dir / "resolve-fetch.log").write_text(
+    (env.paths.logs_dir / "ytdlp-for-resolve.log").write_text(
         "\n".join(f"line {i}" for i in range(300)), encoding="utf-8")
     c = env.started()
     c.copy_diagnostics()
@@ -958,6 +958,7 @@ def test_picking_video_with_quality_above_1080_lowers_quality(env):
     assert c.settings.preset == "video" and env.view.preset != "best"
     assert env.view.qualities == ([2160, 1440, 1080, 720], 1080)
     assert c.settings.quality == 1080 and env.view.size_hint is None
+    assert NOTE_QUALITY_LOWERED in env.view.status and NOTE_NO_H264 not in env.view.status
 
 
 # --- retry failed and cancelling a fetch ------------------------------------------------

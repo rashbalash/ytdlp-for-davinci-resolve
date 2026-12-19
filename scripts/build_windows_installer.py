@@ -3,7 +3,7 @@
     python scripts/build_windows_installer.py [--iscc PATH]
 
 Name, id, version, publisher and URL come from scripts/product_info.py and are passed to
-installer/windows/ResolveFetch.iss as /D defines. Output: dist/<AppId>-Setup-<version>.exe
+installer/windows/YtdlpForResolve.iss as /D defines. Output: dist/<AppId>-Setup-<version>.exe
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from product_info import ROOT, product_info
 
-ISS = ROOT / "installer" / "windows" / "ResolveFetch.iss"
+ISS = ROOT / "installer" / "windows" / "YtdlpForResolve.iss"
 DIST = ROOT / "dist"
 
 

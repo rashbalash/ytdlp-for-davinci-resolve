@@ -1,22 +1,22 @@
 ﻿; Inno Setup 6.3+ script. Normally compiled by scripts/build_windows_installer.py, which passes
 ; /D defines read from rf_engine.config (via scripts/product_info.py). The defaults below let it
-; also compile standalone: iscc installer\windows\ResolveFetch.iss
+; also compile standalone: iscc installer\windows\YtdlpForResolve.iss
 ; Saved as UTF-8 with BOM (the text contains a non-ASCII arrow).
 
 #ifndef AppName
-  #define AppName "Resolve Fetch"
+  #define AppName "YT-DLP Downloader"
 #endif
 #ifndef AppId
-  #define AppId "ResolveFetch"
+  #define AppId "YtdlpForResolve"
 #endif
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
 #ifndef AppPublisher
-  #define AppPublisher "<author name>"
+  #define AppPublisher "Rashad Balashov"
 #endif
 #ifndef AppURL
-  #define AppURL "https://github.com/<github-user>/resolve-fetch"
+  #define AppURL "https://github.com/rashbalash/ytdlp-for-resolve"
 #endif
 
 ; Fixed installer identity. NEVER change this GUID: Windows uses it to recognise upgrades and to
@@ -24,9 +24,9 @@
 #define AppGuid "93F62F7C-9B77-436D-8319-EE39CF3CFE80"
 
 ; Source locations (relative to this file). The entry script's file name in the repo is
-; "Resolve Fetch.py"; it is installed as "{#AppName}.py" so the Workspace > Scripts menu item
+; "YT-DLP Downloader.py"; it is installed as "{#AppName}.py" so the Workspace > Scripts menu item
 ; follows the product name.
-#define EntrySource "..\..\src\Resolve Fetch.py"
+#define EntrySource "..\..\src\YT-DLP Downloader.py"
 
 [Setup]
 AppId={{{#AppGuid}}

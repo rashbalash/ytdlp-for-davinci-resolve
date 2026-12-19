@@ -9,7 +9,7 @@ from collections.abc import Callable
 from rf_engine.config import APP_NAME, default_best_codec
 from rf_ui.dialogs import guarded
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 CHANNELS = [("Stable", "stable"), ("Nightly", "nightly")]
 CODECS = [("ProRes 422", "prores"), ("DNxHR HQ", "dnxhr")]

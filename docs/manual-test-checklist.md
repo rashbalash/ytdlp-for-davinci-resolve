@@ -9,7 +9,7 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
 ## Setup
 
 - [ ] Install for development: `python scripts/dev_install.py` (or the installer), restart
-      Resolve, open Workspace › Scripts › Resolve Fetch. The window opens with Resolve's own
+      Resolve, open Workspace › Scripts › YT-DLP Downloader. The window opens with Resolve's own
       look (no custom colours or fonts) and the defaults: preset Video (Resolve-ready), quality
       1080p, Audio as WAV (disabled), Time range off and collapsed, bin = Media Pool's current
       bin, Add to timeline off.
@@ -18,8 +18,8 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
 
 ## Window and downloads
 
-- [ ] **Fresh install, no tools:** delete the app-data `bin` folder (`%LOCALAPPDATA%\ResolveFetch\bin`
-      / `~/Library/Application Support/ResolveFetch/bin`) and open the window. The status line
+- [ ] **Fresh install, no tools:** delete the app-data `bin` folder (`%LOCALAPPDATA%\YtdlpForResolve\bin`
+      / `~/Library/Application Support/YtdlpForResolve/bin`) and open the window. The status line
       shows "Setting up · downloading … (n of 4)" with a moving text progress bar, then "Ready";
       no `.tmp` folder is left in `bin`. With the network unplugged the set-up fails with a
       plain message pointing to Settings › Repair tools.
@@ -67,7 +67,7 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
       with progress, and returns to "Ready".
 - [ ] **Copy diagnostics:** Help › Copy diagnostics → paste into a text editor: add-on, Resolve,
       yt-dlp, ffmpeg, ffprobe, Deno, OS versions and the last 200 log lines. The same text is in
-      `logs/diagnostics.txt`. Help › Open log folder opens the folder with `resolve-fetch.log`.
+      `logs/diagnostics.txt`. Help › Open log folder opens the folder with `ytdlp-for-resolve.log`.
 - [ ] **Settings:** every field (download folder + Browse…, file name pattern, update check,
       yt-dlp channel, Best quality format) is remembered after closing and reopening the window.
       The folder and file-name fields save when you leave the field or close Settings (not per
@@ -76,7 +76,7 @@ Results — Windows: _not yet run_ · macOS: _not yet run_
       About shows version, licence, credits and the disclaimer.
 - [ ] **Uninstall:** Settings › Uninstall… → confirm (without, then on a second install with
       "Also remove downloaded tools and settings") → the menu entry and app folder are gone after
-      restarting Resolve; with the box ticked the whole `ResolveFetch` app-data folder is gone;
+      restarting Resolve; with the box ticked the whole `YtdlpForResolve` app-data folder is gone;
       downloaded media is kept.
 - [ ] **Non-YouTube link** (e.g. a public Vimeo video): best-effort download and import works,
       or a plain error is shown.
@@ -99,8 +99,8 @@ These follow Resolve's UIManager conventions but could not be exercised automati
 - [ ] `Label.Repaint()` shows "Cancelling…" before the window waits for processes to stop.
 - [ ] `IsActiveWindow()` refreshes the bin tree when switching back to the window.
 - [ ] LineEdit `EditingFinished` fires when leaving the Settings folder / file-name fields.
-- [ ] An unexpected error in the window shows "Resolve Fetch hit an unexpected error. See the
-      log folder for details." and the traceback is in `resolve-fetch.log`.
+- [ ] An unexpected error in the window shows "YT-DLP Downloader hit an unexpected error. See the
+      log folder for details." and the traceback is in `ytdlp-for-resolve.log`.
 
 ## Pending owner verification
 
@@ -120,15 +120,15 @@ Run in a throwaway project with a test timeline open, using a short local media 
 
 ### Task 12: window in real Resolve Studio (plan Steps 3–4, deferred)
 
-- [ ] Run `python scripts/dev_install.py` (it overwrites `<Scripts>/Utility/Resolve Fetch.py` and
-      `<app data>/app`), open Workspace › Scripts › Resolve Fetch, then work through the
+- [ ] Run `python scripts/dev_install.py` (it overwrites `<Scripts>/Utility/YT-DLP Downloader.py` and
+      `<app data>/app`), open Workspace › Scripts › YT-DLP Downloader, then work through the
       Setup, Window and downloads, and UIManager sections above on Windows; record results.
 
 ### Task 13: Windows installer (plan Steps 2–3, deferred: ISCC is not installed here)
 
 Build in release CI or on a machine with Inno Setup 6.3+: `python scripts/build_windows_installer.py`
 → `dist/<AppId>-Setup-<version>.exe` with no ISCC errors or warnings (also check
-`iscc installer\windows\ResolveFetch.iss` compiles standalone with the default defines).
+`iscc installer\windows\YtdlpForResolve.iss` compiles standalone with the default defines).
 
 - [ ] Run the installer: SmartScreen shows "More info › Run anyway" (unsigned); no admin (UAC)
       prompt; no directory page; the licence page shows `LICENSE`; the final page reads
@@ -202,7 +202,7 @@ itself, so the .p12 need not include it. Tags must be `v<config.VERSION>` or
       Resolve while it is converting → Task Manager / Activity Monitor shows no ffmpeg, ffprobe,
       yt-dlp or deno left; the `.partial` folder in the download folder is gone (on macOS, if
       Resolve was force-quit, it is removed by a later launch once more than a day old). On
-      Windows this relies on the Job Object; check `resolve-fetch.log` for errors.
+      Windows this relies on the Job Object; check `ytdlp-for-resolve.log` for errors.
 - [ ] **Settings › Uninstall on Windows (installer install):** run it (once without, once with
       "Also remove downloaded tools and settings") → the window closes, Inno's uninstaller runs
       with a progress window and no questions, and afterwards **Settings › Apps › Installed apps**

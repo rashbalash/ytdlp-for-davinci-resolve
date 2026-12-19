@@ -15,7 +15,7 @@ from pathlib import Path
 from rf_engine.config import APP_NAME
 from rf_ui.view_model import about_text
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ICON = ASSETS / "icon.png"

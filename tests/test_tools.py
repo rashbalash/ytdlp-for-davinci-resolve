@@ -49,7 +49,7 @@ def fake(payload: bytes | dict[str, bytes], with_length: bool = True):
 
     def fetch(req, timeout=None):
         assert timeout == 30
-        assert req.get_header("User-agent", "").startswith("ResolveFetch/")
+        assert req.get_header("User-agent", "").startswith("YtdlpForResolve/")
         calls.append(req.full_url)
         data = payload[req.full_url] if isinstance(payload, dict) else payload
         return FakeResponse(data, with_length)

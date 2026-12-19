@@ -15,11 +15,11 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from rf_engine.config import VERSION, ToolPaths
+from rf_engine.config import APP_ID, VERSION, ToolPaths
 from rf_engine.process import ManagedProcess, ProcessFactory
 from rf_engine.tools import ToolInstallError, ToolSpec, run_quiet, update_ytdlp_args
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 UPDATE_TIMEOUT = 300.0
 THUMB_TIMEOUT = 10
@@ -155,7 +155,7 @@ def fetch_thumbnail(
     if not url.lower().startswith(("https://", "http://")):
         return None
     try:
-        request = Request(url, headers={"User-Agent": f"ResolveFetch/{VERSION}"})
+        request = Request(url, headers={"User-Agent": f"{APP_ID}/{VERSION}"})
         with fetch(request, timeout=THUMB_TIMEOUT) as response:
             data = response.read(THUMB_MAX_BYTES + 1)
         if not data or len(data) > THUMB_MAX_BYTES:

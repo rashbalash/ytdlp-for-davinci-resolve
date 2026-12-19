@@ -40,7 +40,7 @@ from rf_engine.presets import (
 from rf_engine.process import ManagedProcess, ProcessFactory
 from rf_engine.progress import parse_ffmpeg_line, parse_ytdlp_line, parse_ytdlp_path
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 PARTIAL_DIRNAME = ".partial"
 MSG_FETCHING = "Fetching info"

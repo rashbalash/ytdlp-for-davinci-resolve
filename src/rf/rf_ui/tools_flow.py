@@ -12,7 +12,7 @@ from rf_engine import config, updates
 from rf_engine.config import GITHUB_REPO, VERSION
 from rf_ui import background
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 STATUS_CHECKING = "Checking download tools…"
 STATUS_SETUP_FAILED = (

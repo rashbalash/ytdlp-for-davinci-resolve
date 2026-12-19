@@ -126,10 +126,10 @@ def test_window_opens_ready_with_native_defaults_and_closes_cleanly(app):
 
     seen = run_window(app, script)
     assert seen["disp"].exited
-    logger = logging.getLogger("resolve_fetch")
+    logger = logging.getLogger("ytdlp_for_resolve")
     assert not [h for h in logger.handlers if getattr(h, "baseFilename", "").startswith(
         str(app["paths"].logs_dir))]
-    assert (app["paths"].logs_dir / "resolve-fetch.log").read_text(encoding="utf-8")
+    assert (app["paths"].logs_dir / "ytdlp-for-resolve.log").read_text(encoding="utf-8")
 
 
 def test_events_drive_the_controller(app):
@@ -261,7 +261,7 @@ def test_settings_and_dialog_handlers_never_raise_into_resolve(app, caplog):
 
     import unittest.mock as mock
 
-    with caplog.at_level(logging.ERROR, logger="resolve_fetch"):
+    with caplog.at_level(logging.ERROR, logger="ytdlp_for_resolve"):
         with mock.patch.object(main_window, "WindowController", capture):
             seen = run_window(app, script)
     assert seen["disp"].exited
@@ -290,7 +290,7 @@ def test_settings_dialog_saves_and_help_copies_diagnostics(app):
         help_win = disp.windows[-1]
         help_win.On.fire("Diagnostics", "Clicked")
         tick(disp)
-        assert fusion.clipboard and "Resolve Fetch" in fusion.clipboard[-1]
+        assert fusion.clipboard and "YT-DLP Downloader" in fusion.clipboard[-1]
         assert "copied" in items["Status"].Text
         help_win.On.fire("About", "Clicked")
         about = disp.windows[-1]
@@ -379,10 +379,10 @@ def test_log_file_released_when_window_start_fails(app, monkeypatch):
     monkeypatch.setattr(main_window, "WindowController", broken)
     with pytest.raises(RuntimeError):
         run_window(app, lambda *a: None)
-    logger = logging.getLogger("resolve_fetch")
+    logger = logging.getLogger("ytdlp_for_resolve")
     assert not [h for h in logger.handlers if getattr(h, "baseFilename", "").startswith(
         str(app["paths"].logs_dir))]
-    text = (app["paths"].logs_dir / "resolve-fetch.log").read_text(encoding="utf-8")
+    text = (app["paths"].logs_dir / "ytdlp-for-resolve.log").read_text(encoding="utf-8")
     assert "start-up bug" in text
 
 
@@ -422,8 +422,8 @@ def test_uninstall_flow_closes_log_before_removing(app, monkeypatch):
 
 
 def load_entry():
-    spec = importlib.util.spec_from_file_location("resolve_fetch_entry",
-                                                  ROOT / "src" / "Resolve Fetch.py")
+    spec = importlib.util.spec_from_file_location("ytdlp_for_resolve_entry",
+                                                  ROOT / "src" / "YT-DLP Downloader.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -447,7 +447,7 @@ def test_entry_app_folder_rule_matches_config(monkeypatch, tmp_path):
 def test_entry_prefers_installed_folder_then_dev_sibling(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     entry = load_entry()
-    dev_script = ROOT / "src" / "Resolve Fetch.py"
+    dev_script = ROOT / "src" / "YT-DLP Downloader.py"
     assert entry.find_library(str(dev_script)) == ROOT / "src" / "rf"
     installed = entry.app_lib_dir() / "rf_ui"
     installed.mkdir(parents=True)
@@ -468,8 +468,8 @@ def test_entry_import_failure_shows_install_message(monkeypatch, tmp_path, capsy
         win.On.fire("OK", "Clicked")
 
     bmd = FakeBmd(script)
-    assert entry.main(object(), fusion, bmd, str(tmp_path / "Resolve Fetch.py")) is False
-    assert shown == ["Resolve Fetch isn't installed correctly. Please run the installer again."]
+    assert entry.main(object(), fusion, bmd, str(tmp_path / "YT-DLP Downloader.py")) is False
+    assert shown == ["YT-DLP Downloader isn't installed correctly. Please run the installer again."]
     assert bmd.dispatchers[0].exited
 
 
@@ -481,7 +481,7 @@ def test_entry_runs_the_window(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(main_window, "run", lambda *args: calls.append(args))
     resolve, fusion, bmd = object(), object(), object()
-    assert entry.main(resolve, fusion, bmd, str(ROOT / "src" / "Resolve Fetch.py")) is True
+    assert entry.main(resolve, fusion, bmd, str(ROOT / "src" / "YT-DLP Downloader.py")) is True
     assert calls == [(resolve, fusion, bmd)]
     assert str(ROOT / "src" / "rf") in sys.path
 
@@ -498,7 +498,7 @@ def test_dev_install_copies_installed_layout(tmp_path, monkeypatch):
     utility, lib = tmp_path / "Utility", tmp_path / "app"
     (lib / "stale").mkdir(parents=True)
     written = dev_install.install(ROOT, utility, lib)
-    assert written == [utility / "Resolve Fetch.py", lib]
+    assert written == [utility / "YT-DLP Downloader.py", lib]
     assert (lib / "rf_ui" / "main_window.py").is_file()
     assert (lib / "assets" / "placeholder.png").is_file()
     assert (lib / "NOTICE").is_file() and not (lib / "stale").exists()
@@ -522,9 +522,10 @@ def test_entry_reports_unexpected_errors_from_the_window(monkeypatch, tmp_path):
         shown.append(next(w.Text for w in win.walk() if w.kind == "Label"))
         win.On.fire("OK", "Clicked")
 
-    ok = entry.main(object(), FakeFusion(), FakeBmd(script), str(ROOT / "src" / "Resolve Fetch.py"))
+    entry_path = str(ROOT / "src" / "YT-DLP Downloader.py")
+    ok = entry.main(object(), FakeFusion(), FakeBmd(script), entry_path)
     assert ok is False
-    assert shown == ["Resolve Fetch hit an unexpected error. See the log folder for details."]
+    assert shown == ["YT-DLP Downloader hit an unexpected error. See the log folder for details."]
 
 
 def test_entry_unexpected_error_outside_uimanager_prints(monkeypatch, tmp_path, capsys):
@@ -533,7 +534,8 @@ def test_entry_unexpected_error_outside_uimanager_prints(monkeypatch, tmp_path, 
     monkeypatch.setattr(entry, "_forget_loaded_modules", lambda: None)
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.setattr(main_window, "run", lambda *a: 1 / 0)
-    assert entry.main(object(), object(), object(), str(ROOT / "src" / "Resolve Fetch.py")) is False
+    entry_path = str(ROOT / "src" / "YT-DLP Downloader.py")
+    assert entry.main(object(), object(), object(), entry_path) is False
     out = capsys.readouterr()
     assert "unexpected error" in out.out and "ZeroDivisionError" in out.err
 

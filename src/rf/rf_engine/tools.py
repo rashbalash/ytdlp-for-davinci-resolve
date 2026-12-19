@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from rf_engine.config import VERSION, ToolPaths
+from rf_engine.config import APP_ID, VERSION, ToolPaths
 from rf_engine.updates import latest_release
 
 MANIFEST_PATH = Path(__file__).with_name("tools_manifest.json")
@@ -130,7 +130,7 @@ def verify_sha256(path: Path, expected: str) -> bool:
 
 
 def _request(url: str) -> Request:
-    return Request(url, headers={"User-Agent": f"ResolveFetch/{VERSION}"})
+    return Request(url, headers={"User-Agent": f"{APP_ID}/{VERSION}"})
 
 
 def _url_basename(url: str) -> str:

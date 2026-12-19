@@ -1,4 +1,6 @@
-"""Resolve Fetch: entry point shown as Workspace › Scripts › Resolve Fetch (DaVinci Resolve Studio).
+"""YT-DLP Downloader: entry point shown as Workspace › Scripts › YT-DLP Downloader.
+
+Runs inside DaVinci Resolve Studio.
 
 This file lives in Fusion/Scripts/Utility. The add-on's code lives in the per-user app folder
 (installed layout) or, for development, in a sibling "rf" folder; this script puts it on
@@ -12,16 +14,16 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "Resolve Fetch"  # keep in sync with rf_engine.config.APP_NAME
-APP_ID = "ResolveFetch"  # keep in sync with rf_engine.config.APP_ID
-INSTALL_ERROR = "Resolve Fetch isn't installed correctly. Please run the installer again."
-UNEXPECTED_ERROR = "Resolve Fetch hit an unexpected error. See the log folder for details."
+APP_NAME = "YT-DLP Downloader"  # keep in sync with rf_engine.config.APP_NAME
+APP_ID = "YtdlpForResolve"  # keep in sync with rf_engine.config.APP_ID
+INSTALL_ERROR = "YT-DLP Downloader isn't installed correctly. Please run the installer again."
+UNEXPECTED_ERROR = "YT-DLP Downloader hit an unexpected error. See the log folder for details."
 OUTSIDE_RESOLVE = (
-    "Resolve Fetch runs inside DaVinci Resolve Studio. "
-    "Open it from Workspace › Scripts › Resolve Fetch."
+    "YT-DLP Downloader runs inside DaVinci Resolve Studio. "
+    "Open it from Workspace › Scripts › YT-DLP Downloader."
 )
 _PACKAGES = ("rf_engine", "rf_resolve", "rf_ui")
-_TEST_MODULE_NAME = "resolve_fetch_entry"  # tests import this file under this name
+_TEST_MODULE_NAME = "ytdlp_for_resolve_entry"  # tests import this file under this name
 
 
 def app_lib_dir() -> Path | None:
@@ -56,7 +58,7 @@ def show_message(fusion, bmd, text: str) -> None:
     try:
         ui = fusion.UIManager
         disp = bmd.UIDispatcher(ui)
-        win_id = "ResolveFetchInstallError"
+        win_id = "YtdlpForResolveInstallError"
         win = disp.AddWindow(
             {"ID": win_id, "WindowTitle": APP_NAME, "Geometry": [200, 200, 420, 120]},
             ui.VGroup([
@@ -84,7 +86,7 @@ def _report_failure() -> None:
     import logging
     import traceback
 
-    logger = logging.getLogger("resolve_fetch")
+    logger = logging.getLogger("ytdlp_for_resolve")
     if logger.handlers:
         logger.exception("%s stopped with an error", APP_NAME)
     else:

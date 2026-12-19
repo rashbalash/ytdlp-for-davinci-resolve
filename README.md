@@ -1,16 +1,16 @@
-# Resolve Fetch
+# YT-DLP Downloader for DaVinci Resolve
+
+[![CI](https://github.com/rashbalash/ytdlp-for-resolve/actions/workflows/ci.yml/badge.svg)](https://github.com/rashbalash/ytdlp-for-resolve/actions/workflows/ci.yml)
 
 **Download YouTube and other sites straight into DaVinci Resolve's Media Pool using yt-dlp.** A free, open-source add-on for DaVinci Resolve Studio on Windows and macOS: paste a link, pick a bin, and get an edit-ready clip, sound effect or music track in three clicks.
 
 <!-- TODO(owner): add docs/screenshots/window-windows.png and window-macos.png (see docs/screenshots/README.md), then replace this comment with:
-![Resolve Fetch window in DaVinci Resolve Studio](docs/screenshots/window-windows.png)
+![YT-DLP Downloader window in DaVinci Resolve Studio](docs/screenshots/window-windows.png)
 -->
-
-> "Resolve Fetch" is a working name and may change before the first release.
 
 ## What it does
 
-Resolve Fetch adds a native-looking window to **Workspace › Scripts**. It fetches a video's details with [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloads it, converts it to something Resolve edits smoothly, and imports it into the Media Pool bin you choose, with the source recorded in the clip's metadata. Resolve never freezes while it works.
+YT-DLP Downloader adds a native-looking window to **Workspace › Scripts**. It fetches a video's details with [yt-dlp](https://github.com/yt-dlp/yt-dlp), downloads it, converts it to something Resolve edits smoothly, and imports it into the Media Pool bin you choose, with the source recorded in the clip's metadata. Resolve never freezes while it works.
 
 ## Features
 
@@ -45,7 +45,7 @@ YouTube is the primary, tested target. Other sites supported by yt-dlp are best-
 
 ## Install
 
-Download the latest installer from the [Releases page](https://github.com/<github-user>/resolve-fetch/releases). Close Resolve first.
+Download the latest installer from the [Releases page](https://github.com/rashbalash/ytdlp-for-resolve/releases). Close Resolve first.
 
 **macOS:** double-click the `.pkg`. It is signed and notarised by Apple, so it opens normally.
 
@@ -60,16 +60,16 @@ Download the latest installer from the [Releases page](https://github.com/<githu
 
 | | Windows | macOS |
 |---|---|---|
-| Entry script `Resolve Fetch.py` to | `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\` | `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/` |
-| Contents of the `rf` folder to | `%LOCALAPPDATA%\ResolveFetch\app\` | `~/Library/Application Support/ResolveFetch/app/` |
+| Entry script `YT-DLP Downloader.py` to | `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\` | `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/` |
+| Contents of the `rf` folder to | `%LOCALAPPDATA%\YtdlpForResolve\app\` | `~/Library/Application Support/YtdlpForResolve/app/` |
 
 ## First run
 
-1. Start Resolve Studio and open **Workspace › Scripts › Resolve Fetch**.
+1. Start Resolve Studio and open **Workspace › Scripts › YT-DLP Downloader**.
 2. The first time, it downloads yt-dlp, FFmpeg and Deno (checksum-verified) and shows "Ready" when done.
 3. Paste a link, press **Fetch**, choose a preset and bin, then press **Download**.
 
-Defaults: Video (Resolve-ready), up to 1080p, WAV for audio, the current bin, no time range. Your last choices are remembered. Downloads go to `Videos\Resolve Fetch` (Windows) or `Movies/Resolve Fetch` (macOS); change it in Settings.
+Defaults: Video (Resolve-ready), up to 1080p, WAV for audio, the current bin, no time range. Your last choices are remembered. Downloads go to `Videos\YT-DLP Downloader` (Windows) or `Movies/YT-DLP Downloader` (macOS); change it in Settings.
 
 <!-- TODO(owner): add docs/screenshots/settings.png (see docs/screenshots/README.md). -->
 

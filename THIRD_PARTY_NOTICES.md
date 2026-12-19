@@ -1,6 +1,6 @@
 # Third-party notices
 
-Resolve Fetch does not bundle these tools. It downloads them on the user's machine at first run, and each remains under its own licence.
+YT-DLP Downloader does not bundle these tools. It downloads them on the user's machine at first run, and each remains under its own licence.
 
 | Tool | Licence | Link |
 |------|---------|------|

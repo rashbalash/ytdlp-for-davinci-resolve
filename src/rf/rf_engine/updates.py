@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from urllib.request import Request, urlopen
 
-from rf_engine.config import VERSION
+from rf_engine.config import APP_ID, VERSION
 
 _NUMERIC = re.compile(r"^\d+(\.\d+)*$")
 CHECK_INTERVAL = timedelta(hours=24)
@@ -37,7 +37,10 @@ def latest_release(repo: str, fetch: Callable = urlopen) -> tuple[str, str] | No
     """Return (tag_name, html_url) of the latest release, or None on any failure."""
     request = Request(
         f"https://api.github.com/repos/{repo}/releases/latest",
-        headers={"User-Agent": f"ResolveFetch/{VERSION}", "Accept": "application/vnd.github+json"},
+        headers={
+            "User-Agent": f"{APP_ID}/{VERSION}",
+            "Accept": "application/vnd.github+json",
+        },
     )
     try:
         with fetch(request, timeout=5) as response:

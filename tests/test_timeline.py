@@ -80,9 +80,9 @@ def test_place_add_track_failure_returns_message():
 def test_place_logs_swallowed_exception(caplog):
     tl = FakeTimeline()
     tl.raise_on_timecode = True
-    with caplog.at_level("ERROR", logger="resolve_fetch"):
+    with caplog.at_level("ERROR", logger="ytdlp_for_resolve"):
         run(tl)
-    assert any(r.name == "resolve_fetch" and r.exc_info for r in caplog.records)
+    assert any(r.name == "ytdlp_for_resolve" and r.exc_info for r in caplog.records)
 
 
 def test_place_audio_only_ignores_video_tracks():

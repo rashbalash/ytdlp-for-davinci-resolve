@@ -8,10 +8,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-APP_NAME = "Resolve Fetch"
-APP_ID = "ResolveFetch"
-AUTHOR = "<author name>"
-GITHUB_REPO = "<github-user>/resolve-fetch"
+APP_NAME = "YT-DLP Downloader"
+APP_ID = "YtdlpForResolve"
+AUTHOR = "Rashad Balashov"
+GITHUB_REPO = "rashbalash/ytdlp-for-resolve"
 VERSION = "0.1.0"
 
 

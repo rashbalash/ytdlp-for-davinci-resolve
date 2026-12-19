@@ -64,7 +64,7 @@ def test_latest_release_parses_tag_and_url():
     assert latest_release("u/r", fetch=fetch) == ("v0.2.0", "https://x/r")
     assert seen["url"] == "https://api.github.com/repos/u/r/releases/latest"
     assert seen["timeout"] == 5
-    assert seen["ua"] == f"ResolveFetch/{VERSION}"
+    assert seen["ua"] == f"YtdlpForResolve/{VERSION}"
 
 
 def test_latest_release_handles_network_error():

@@ -13,8 +13,8 @@ def _set_platform(monkeypatch, plat, machine):
 
 
 def test_constants():
-    assert config.APP_NAME == "Resolve Fetch"
-    assert config.APP_ID == "ResolveFetch"
+    assert config.APP_NAME == "YT-DLP Downloader"
+    assert config.APP_ID == "YtdlpForResolve"
     assert config.VERSION == "0.1.0"
 
 
@@ -48,21 +48,21 @@ def test_platform_key_windows_arm_raises(monkeypatch):
 def test_app_data_dir_windows(monkeypatch, tmp_path):
     _set_platform(monkeypatch, "win32", "AMD64")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert config.app_data_dir() == tmp_path / "ResolveFetch"
+    assert config.app_data_dir() == tmp_path / "YtdlpForResolve"
 
 
 def test_app_data_dir_mac(monkeypatch, tmp_path):
     _set_platform(monkeypatch, "darwin", "arm64")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     assert (
-        config.app_data_dir() == tmp_path / "Library" / "Application Support" / "ResolveFetch"
+        config.app_data_dir() == tmp_path / "Library" / "Application Support" / "YtdlpForResolve"
     )
 
 
 def test_derived_paths(monkeypatch, tmp_path):
     _set_platform(monkeypatch, "win32", "AMD64")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    base = tmp_path / "ResolveFetch"
+    base = tmp_path / "YtdlpForResolve"
     assert config.tools_dir() == base / "bin"
     assert config.logs_dir() == base / "logs"
     assert config.app_lib_dir() == base / "app"
@@ -73,13 +73,13 @@ def test_derived_paths(monkeypatch, tmp_path):
 def test_default_download_dir_mac(monkeypatch, tmp_path):
     _set_platform(monkeypatch, "darwin", "arm64")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    assert config.default_download_dir() == tmp_path / "Movies" / "Resolve Fetch"
+    assert config.default_download_dir() == tmp_path / "Movies" / "YT-DLP Downloader"
 
 
 def test_default_download_dir_windows(monkeypatch, tmp_path):
     _set_platform(monkeypatch, "win32", "AMD64")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    assert config.default_download_dir() == tmp_path / "Videos" / "Resolve Fetch"
+    assert config.default_download_dir() == tmp_path / "Videos" / "YT-DLP Downloader"
 
 
 def test_scripts_utility_dir_windows(monkeypatch, tmp_path):

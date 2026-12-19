@@ -187,16 +187,16 @@ def test_logging_rotates_and_tears_down(tmp_path):
     handler = diagnostics.setup_logging(tmp_path / "logs")
     try:
         assert handler.maxBytes == 1_000_000 and handler.backupCount == 3
-        logging.getLogger("resolve_fetch").warning("hello log")
-        text = (tmp_path / "logs" / "resolve-fetch.log").read_text(encoding="utf-8")
+        logging.getLogger("ytdlp_for_resolve").warning("hello log")
+        text = (tmp_path / "logs" / "ytdlp-for-resolve.log").read_text(encoding="utf-8")
         assert "hello log" in text
         again = diagnostics.setup_logging(tmp_path / "logs")  # second window: no duplicates
-        assert handler not in logging.getLogger("resolve_fetch").handlers
+        assert handler not in logging.getLogger("ytdlp_for_resolve").handlers
         handler = again
     finally:
         diagnostics.teardown_logging(handler)
-    assert handler not in logging.getLogger("resolve_fetch").handlers
-    (tmp_path / "logs" / "resolve-fetch.log").unlink()  # closed, so deletable on Windows
+    assert handler not in logging.getLogger("ytdlp_for_resolve").handlers
+    (tmp_path / "logs" / "ytdlp-for-resolve.log").unlink()  # closed, so deletable on Windows
 
 
 def test_log_tail(tmp_path):
@@ -219,7 +219,7 @@ def test_tool_versions(tmp_path):
 
 def test_build_report():
     text = diagnostics.build_report("0.1.0", "Studio 21", {"yt-dlp": "2026.1"}, "tail")
-    assert text.startswith("Resolve Fetch 0.1.0\nResolve: Studio 21\nyt-dlp: 2026.1\nOS: ")
+    assert text.startswith("YT-DLP Downloader 0.1.0\nResolve: Studio 21\nyt-dlp: 2026.1\nOS: ")
     assert text.endswith("--- last 200 log lines ---\ntail\n")
 
 

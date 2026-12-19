@@ -13,10 +13,10 @@ from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from rf_engine.config import ToolPaths
+from rf_engine.config import APP_NAME, ToolPaths
 
-LOGGER_NAME = "resolve_fetch"
-LOG_NAME = "resolve-fetch.log"
+LOGGER_NAME = "ytdlp_for_resolve"
+LOG_NAME = "ytdlp-for-resolve.log"
 DIAGNOSTICS_NAME = "diagnostics.txt"
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
@@ -94,7 +94,7 @@ def build_report(
     addon_version: str, resolve_version: str, versions: dict[str, str], tail: str
 ) -> str:
     lines = [
-        f"Resolve Fetch {addon_version}",
+        f"{APP_NAME} {addon_version}",
         f"Resolve: {resolve_version}",
         *(f"{name}: {value}" for name, value in versions.items()),
         f"OS: {platform.platform()} ({platform.machine()})",

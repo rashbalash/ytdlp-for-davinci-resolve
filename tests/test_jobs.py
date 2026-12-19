@@ -334,7 +334,7 @@ def test_failed_download_maps_error(tmp_path, caplog):
     r = runner(tmp_path)
     r.fakes.download_fail = "ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if granted access"
     job = r.add(video_spec, info_for())
-    with caplog.at_level(logging.WARNING, logger="resolve_fetch"):
+    with caplog.at_level(logging.WARNING, logger="ytdlp_for_resolve"):
         run_until_settled(r)
     assert job.state is JobState.FAILED and job.error.kind is ErrorKind.UNAVAILABLE
     assert job.message == job.error.message
@@ -565,7 +565,7 @@ def test_failed_partial_removal_is_logged(tmp_path, monkeypatch, caplog):
     r = runner(tmp_path)
     job = r.add(video_spec, info_for())
     advance_until(r, job, JobState.DOWNLOADING)
-    with caplog.at_level(logging.WARNING, logger="resolve_fetch"):
+    with caplog.at_level(logging.WARNING, logger="ytdlp_for_resolve"):
         r.cancel_current()
     assert job.state is JobState.CANCELLED
     assert "Could not remove" in caplog.text

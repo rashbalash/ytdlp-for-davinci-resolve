@@ -1,4 +1,4 @@
-"""The Resolve Fetch window: UIManager widgets and events mapped onto WindowController.
+"""The YT-DLP Downloader window: UIManager widgets and events mapped onto WindowController.
 
 Thin glue only; behaviour lives in rf_ui.controller. Default widget styling only (no custom
 colours or fonts) so the window takes on Resolve's own look.
@@ -21,10 +21,10 @@ from rf_ui.services import AppPaths
 from rf_ui.settings_dialog import SettingsDialog
 from rf_ui.view_model import text_bar
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
-WINDOW_ID = "ResolveFetchMain"
-TIMER_ID = "ResolveFetchTick"
+WINDOW_ID = "YtdlpForResolveMain"
+TIMER_ID = "YtdlpForResolveTick"
 TICK_MS = 200
 _MIN_TICK_GAP = 0.15  # ignore a duplicate delivery of the same timer event
 

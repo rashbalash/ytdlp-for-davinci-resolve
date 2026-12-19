@@ -36,7 +36,7 @@ def test_product_info_matches_config():
         "version": config.VERSION,
         "github_repo": config.GITHUB_REPO,
         "author": config.AUTHOR,
-        "source_entry": "Resolve Fetch.py",
+        "source_entry": "YT-DLP Downloader.py",
     }
 
 
@@ -109,7 +109,7 @@ def test_installer_name():
 
 
 def test_iss_has_no_hardcoded_name_and_fixed_guid():
-    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    text = (ROOT / "installer" / "windows" / "YtdlpForResolve.iss").read_text(encoding="utf-8-sig")
     assert "#ifndef AppName" in text
     assert "#define AppGuid" in text
     assert "{#AppName}" in text
@@ -123,13 +123,13 @@ def test_iss_has_no_hardcoded_name_and_fixed_guid():
 
 def test_iss_entry_source_exists():
     iss = ROOT / "installer" / "windows"
-    text = (iss / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    text = (iss / "YtdlpForResolve.iss").read_text(encoding="utf-8-sig")
     rel = re.search(r'#define EntrySource "(.*)"', text).group(1)
     assert (iss / Path(*rel.split("\\"))).is_file()
 
 
 def test_entry_script_constants_match_config():
-    text = (ROOT / "src" / "Resolve Fetch.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "YT-DLP Downloader.py").read_text(encoding="utf-8")
     name = re.search(r'^APP_NAME = "(.*?)"', text, re.M).group(1)
     app_id = re.search(r'^APP_ID = "(.*?)"', text, re.M).group(1)
     assert (name, app_id) == (config.APP_NAME, config.APP_ID)
@@ -172,7 +172,7 @@ INFO = {
 
 def test_owner_slug():
     assert mac.owner_slug("Some_User/foo") == "Some-User"
-    assert mac.owner_slug("<github-user>/resolve-fetch") == "placeholder"
+    assert mac.owner_slug("<>/x") == "placeholder"
     assert mac.owner_slug("/x") == "placeholder"
     assert mac.owner_slug("octo-cat/x") == "octo-cat"
 
@@ -210,7 +210,7 @@ def test_entry_dest_name_agrees_across_tools():
 
 
 def test_iss_entry_source_basename_matches_product_info():
-    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    text = (ROOT / "installer" / "windows" / "YtdlpForResolve.iss").read_text(encoding="utf-8-sig")
     rel = re.search(r'#define EntrySource "(.*)"', text).group(1)
     assert rel.split("\\")[-1] == product_info.product_info()["source_entry"]
     assert (ROOT / "src" / product_info.SOURCE_ENTRY).is_file()
@@ -253,7 +253,7 @@ def test_build_pkg_script_has_no_hardcoded_product():
     assert "set -euo pipefail" in text
     assert "trap" in text
     assert config.APP_ID not in text
-    assert "Resolve Fetch" not in text
+    assert "YT-DLP Downloader" not in text
     assert "notarytool log" in text and "--timestamp" in text
 
 
@@ -277,7 +277,7 @@ def test_manual_zip_contents(tmp_path):
 
 
 def test_iss_removes_the_empty_app_data_folder_after_uninstall():
-    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    text = (ROOT / "installer" / "windows" / "YtdlpForResolve.iss").read_text(encoding="utf-8-sig")
     code = text.split("[Code]", 1)[1]
     assert "usPostUninstall" in code
     assert "RemoveDir(ExpandConstant('{localappdata}\\{#AppId}'))" in code
@@ -290,7 +290,7 @@ def test_iss_removes_the_empty_app_data_folder_after_uninstall():
 
 
 def test_iss_deletes_old_package_folders_before_installing():
-    text = (ROOT / "installer" / "windows" / "ResolveFetch.iss").read_text(encoding="utf-8-sig")
+    text = (ROOT / "installer" / "windows" / "YtdlpForResolve.iss").read_text(encoding="utf-8-sig")
     section = text.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
     entries = re.findall(r'^Type: \w+; Name: "(.+?)"', section, re.M)
     expected = sorted(p.name for p in (ROOT / "src" / "rf").iterdir()

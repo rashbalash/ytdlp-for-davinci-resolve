@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 
 from rf_engine import tools
-from rf_engine.config import VERSION, default_best_codec
+from rf_engine.config import APP_NAME, VERSION, default_best_codec
 from rf_engine.jobs import DownloadIndex, Job, JobState
 from rf_engine.presets import VIDEO_MAX_HEIGHT, JobSpec, Preset, effective_preset
 from rf_engine.settings import Settings, load_settings, save_settings
@@ -39,7 +39,7 @@ from rf_ui.view_model import (
     validate_pattern,
 )
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 STATUS_READY = "Ready"
 STATUS_NOT_READY = "Still setting up — try again in a moment."
@@ -47,12 +47,13 @@ STATUS_CANCELLING = "Cancelling…"
 STATUS_PASTE = "Paste a link first."
 STATUS_BAD_TIME = "Use ss, mm:ss or hh:mm:ss for In and Out."
 STATUS_BUSY_UPDATE = "Wait for the downloads to finish (or cancel them) before updating yt-dlp."
+NOTE_QUALITY_LOWERED = "Quality lowered to 1080p — YouTube has no H.264 above 1080p."
 UNINSTALLED = (
-    "Resolve Fetch was removed. Your downloaded media was kept. "
+    f"{APP_NAME} was removed. Your downloaded media was kept. "
     "Restart DaVinci Resolve to update the Scripts menu."
 )
 UNINSTALLER_STARTED = (
-    "Resolve Fetch's uninstaller is finishing the removal. Your downloaded media was kept. "
+    f"{APP_NAME}'s uninstaller is finishing the removal. Your downloaded media was kept. "
     "Restart DaVinci Resolve to update the Scripts menu."
 )
 UNINSTALL_FAILED = "Couldn't remove everything: {error}. Close Resolve and try again."
@@ -309,6 +310,8 @@ class WindowController:
             quality = default_quality(options, VIDEO_MAX_HEIGHT)
             self.preview.quality = self.settings.quality = quality
             self.view.set_qualities(options, quality)
+            self._notice = NOTE_QUALITY_LOWERED  # replaces the stale "switched to Best" note
+            self.render()
         self.save_settings()
         self.view.set_preset_controls(preset is Preset.AUDIO)
         self.sync_preset()

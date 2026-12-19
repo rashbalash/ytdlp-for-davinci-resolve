@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from rf_resolve.bins import BinNode, bin_tree, create_bin, find_bin, resolve_target_bin
 
-log = logging.getLogger("resolve_fetch")
+log = logging.getLogger("ytdlp_for_resolve")
 
 STATUS_BIN_NAME = "Type a name for the new bin."
 STATUS_NO_PROJECT = "Open a project first."

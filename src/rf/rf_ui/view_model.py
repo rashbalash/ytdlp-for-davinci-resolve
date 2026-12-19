@@ -1,4 +1,4 @@
-"""Pure, UI-toolkit-free logic behind the Resolve Fetch window."""
+"""Pure, UI-toolkit-free logic behind the YT-DLP Downloader window."""
 
 from __future__ import annotations
 

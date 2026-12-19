@@ -37,7 +37,7 @@ class LinkPreview:
         self.quality = default_quality(DEFAULT_QUALITIES, host.settings.quality)
         self._queue: list[str] = []
         self._job: Job | None = None
-        self._thumb_dir = Path(tempfile.mkdtemp(prefix="resolve-fetch-"))
+        self._thumb_dir = Path(tempfile.mkdtemp(prefix="ytdlp-for-resolve-"))
 
     @property
     def fetching(self) -> bool:
