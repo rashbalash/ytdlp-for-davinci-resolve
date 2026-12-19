@@ -13,6 +13,10 @@ class LiveNotSupported(Exception):
     """Raised for live or upcoming streams, which cannot be downloaded."""
 
 
+class PlaylistNotSupported(Exception):
+    """Raised when the link is a channel, playlist or other multi-video page."""
+
+
 @dataclass(frozen=True)
 class VideoInfo:
     id: str
@@ -40,6 +44,8 @@ class MediaProbe:
 
 
 def parse_video_info(data: dict) -> VideoInfo:
+    if data.get("_type") in ("playlist", "multi_video") or "entries" in data:
+        raise PlaylistNotSupported(data.get("title") or data.get("webpage_url") or "playlist")
     if data.get("is_live") or data.get("live_status") in ("is_live", "is_upcoming"):
         raise LiveNotSupported(data.get("title") or "live stream")
     for key in ("id", "title", "webpage_url"):

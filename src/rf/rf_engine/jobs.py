@@ -22,8 +22,15 @@ from rf_engine.convert import (
 )
 from rf_engine.errors import MESSAGES, ErrorKind, UserError, map_error
 from rf_engine.filenames import render_name, unique_path
-from rf_engine.media import LiveNotSupported, VideoInfo, parse_ffprobe, parse_video_info
+from rf_engine.media import (
+    LiveNotSupported,
+    PlaylistNotSupported,
+    VideoInfo,
+    parse_ffprobe,
+    parse_video_info,
+)
 from rf_engine.presets import (
+    MAX_DOWNLOADS_EXIT,
     JobSpec,
     Preset,
     adjust_spec,
@@ -182,6 +189,10 @@ def _find_media(partial: Path) -> Path | None:
         if p.is_file() and not p.name.lower().endswith(_INCOMPLETE_SUFFIXES)
     ]
     return files[0] if len(files) == 1 else None
+
+
+def _is_file(path: Path | None) -> bool:
+    return path is not None and path.is_file()
 
 
 def _snapshot(job: Job) -> tuple[JobState, float, str]:
@@ -346,6 +357,8 @@ class JobRunner:
         if rc is None:
             return None
         self._handle_lines(run, run.proc.read_lines())
+        if rc == MAX_DOWNLOADS_EXIT and run.phase == "download" and _is_file(run.src):
+            return 0  # --max-downloads 1 reached after the one finished download
         if rc != 0:
             tail = run.proc.output_tail(_TAIL_LINES)
             raise _JobError(ErrorKind.GENERIC, tail, error=map_error(tail))
@@ -403,6 +416,8 @@ class JobRunner:
             return parse_video_info(data)
         except LiveNotSupported as exc:
             raise _JobError(ErrorKind.LIVE, f"live stream: {exc}") from exc
+        except PlaylistNotSupported as exc:
+            raise _JobError(ErrorKind.PLAYLIST, f"channel or playlist: {exc}") from exc
         except ValueError as exc:
             raise _JobError(ErrorKind.GENERIC, str(exc)) from exc
 
@@ -484,7 +499,7 @@ class JobRunner:
 
     def _after_download(self, run: _Run) -> None:
         assert run.partial is not None
-        src = run.src if run.src is not None and run.src.is_file() else _find_media(run.partial)
+        src = run.src if _is_file(run.src) else _find_media(run.partial)
         if src is None:
             raise _JobError(ErrorKind.GENERIC, f"no single media file in {run.partial}")
         run.src = src

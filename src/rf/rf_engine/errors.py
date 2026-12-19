@@ -15,6 +15,7 @@ class ErrorKind(Enum):
     DISK_FULL = "disk_full"
     UNSUPPORTED_URL = "unsupported_url"
     LIVE = "live"
+    PLAYLIST = "playlist"
     TOOLS_MISSING = "tools_missing"
     GENERIC = "generic"
 
@@ -38,6 +39,7 @@ MESSAGES: dict[ErrorKind, str] = {
     ErrorKind.DISK_FULL: "Not enough disk space in the download folder.",
     ErrorKind.UNSUPPORTED_URL: "That link isn't supported.",
     ErrorKind.LIVE: "Live streams and premieres aren't supported yet.",
+    ErrorKind.PLAYLIST: "This link is a channel or playlist — paste a link to a single video.",
     ErrorKind.TOOLS_MISSING: "Download tools are missing or broken — open Settings › Repair tools.",
     ErrorKind.GENERIC: "Download failed. Use Help › Copy diagnostics and report it.",
 }

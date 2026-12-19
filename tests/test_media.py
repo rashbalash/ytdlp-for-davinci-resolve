@@ -8,6 +8,7 @@ import pytest
 from rf_engine.media import (
     STANDARD_RATES,
     LiveNotSupported,
+    PlaylistNotSupported,
     nearest_standard_rate,
     parse_ffprobe,
     parse_video_info,
@@ -124,3 +125,21 @@ def test_ffprobe_missing_average_rate():
     assert p.fps == 25.0 and p.is_cfr is False
     p = probe("0/0", "90000/1")
     assert p.fps is None and p.is_cfr is False
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"_type": "playlist"},
+        {"_type": "multi_video"},
+        {"entries": []},
+        {"_type": "playlist", "entries": [{"id": "a", "title": "A", "url": "https://x/a"}]},
+    ],
+)
+def test_channel_and_playlist_results_rejected(extra):
+    with pytest.raises(PlaylistNotSupported):
+        parse_video_info({**BASE, **extra})
+
+
+def test_plain_video_type_accepted():
+    assert parse_video_info({**BASE, "_type": "video"}).id == "x1"

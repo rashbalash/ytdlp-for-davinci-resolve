@@ -94,6 +94,7 @@ def test_download_args_core(tools):
     assert a[0] == str(tools.ytdlp)
     for flag in ["--no-playlist", "--newline", "--no-mtime", "--windows-filenames"]:
         assert flag in a
+    assert a[a.index("--max-downloads") + 1] == "1"
     assert a[a.index("-o") + 1] == "/out/x.%(ext)s"
     assert a[a.index("-f") + 1] == format_selector(spec(Preset.VIDEO, 1080))
     assert a[a.index("--ffmpeg-location") + 1] == str(tools.ffmpeg.parent)
@@ -137,6 +138,6 @@ def test_args_keep_unicode_paths_as_single_items(tmp_path, tools):
 
 def test_info_args(tools):
     assert ytdlp_info_args(URL, tools)[1:] == [
-        "-J", "--no-playlist", "--js-runtimes", f"deno:{tools.deno}", URL,
+        "-J", "--no-playlist", "--flat-playlist", "--js-runtimes", f"deno:{tools.deno}", URL,
     ]
     assert ytdlp_info_args(URL, tools)[0] == str(tools.ytdlp)

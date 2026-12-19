@@ -119,6 +119,7 @@ class Fakes:
         self.download_fail: str | None = None
         self.download_progress = ["RFPROG 0 100 NA 5", "RFPROG 50 100 NA 2", "RFPROG 100 100 NA 0"]
         self.emit_rfpath = True
+        self.download_rc = 0
         self.eager_exit = False
         self.convert_fail: str | None = None
         self.missing: set[str] = set()
@@ -153,6 +154,7 @@ class Fakes:
             args,
             "download",
             [*self.download_progress, *([f"RFPATH {path}"] if self.emit_rfpath else [])],
+            rc=self.download_rc,
             on_start=lambda: path.write_bytes(b"media"),
         )
 
@@ -364,6 +366,48 @@ def test_live_link_fails_cleanly(tmp_path):
     run_until_settled(r)
     assert job.state is JobState.FAILED and job.error.kind is ErrorKind.LIVE
     assert r.fakes.of("download") == []
+
+
+def test_channel_link_fails_with_playlist_message_before_download(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.info = {
+        "_type": "playlist", "id": "UC123", "title": "Some Channel - Videos",
+        "webpage_url": "https://www.youtube.com/@chan/videos",
+        "entries": [{"_type": "url", "id": "a", "url": "https://www.youtube.com/watch?v=a"}],
+    }
+    job = r.add(replace(video_spec, url="https://www.youtube.com/@chan/videos"))
+    run_until_settled(r)
+    assert job.state is JobState.FAILED and job.error.kind is ErrorKind.PLAYLIST
+    assert r.fakes.of("download") == []
+    fetch = r.fetch_info("https://www.youtube.com/channel/UC123")
+    for _ in range(10):
+        r.tick()
+    assert fetch.state is JobState.FAILED and fetch.error.kind is ErrorKind.PLAYLIST
+
+
+def test_max_downloads_exit_101_with_rfpath_is_success(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.download_rc = 101
+    job = r.add(video_spec, info_for())
+    run_until_settled(r)
+    assert job.state is JobState.IMPORT_READY and job.output.is_file()
+
+
+def test_exit_101_without_rfpath_fails(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.download_rc = 101
+    r.fakes.emit_rfpath = False
+    job = r.add(video_spec, info_for())
+    run_until_settled(r)
+    assert job.state is JobState.FAILED
+
+
+def test_other_nonzero_exit_with_rfpath_still_fails(tmp_path):
+    r = runner(tmp_path)
+    r.fakes.download_rc = 1
+    job = r.add(video_spec, info_for())
+    run_until_settled(r)
+    assert job.state is JobState.FAILED
 
 
 def test_missing_tool_maps_to_tools_missing(tmp_path):

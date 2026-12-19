@@ -62,3 +62,9 @@ def test_whole_text_used_when_no_error_line():
 
 def test_every_kind_has_message():
     assert set(MESSAGES) == set(ErrorKind)
+
+
+def test_playlist_message():
+    assert MESSAGES[ErrorKind.PLAYLIST] == (
+        "This link is a channel or playlist \u2014 paste a link to a single video."
+    )

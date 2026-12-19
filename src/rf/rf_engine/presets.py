@@ -59,7 +59,16 @@ def _num(x: float) -> str:
 
 
 def ytdlp_info_args(url: str, tools: ToolPaths) -> list[str]:
-    return [str(tools.ytdlp), "-J", "--no-playlist", "--js-runtimes", f"deno:{tools.deno}", url]
+    # --flat-playlist: a channel or playlist page comes back at once as a list (which
+    # parse_video_info refuses) instead of yt-dlp reading every video in it first.
+    return [
+        str(tools.ytdlp), "-J", "--no-playlist", "--flat-playlist",
+        "--js-runtimes", f"deno:{tools.deno}", url,
+    ]
+
+
+# yt-dlp exits with this code once --max-downloads is reached (after a complete download).
+MAX_DOWNLOADS_EXIT = 101
 
 
 def ytdlp_download_args(spec: JobSpec, out_template: str, tools: ToolPaths) -> list[str]:
@@ -68,6 +77,7 @@ def ytdlp_download_args(spec: JobSpec, out_template: str, tools: ToolPaths) -> l
         "-o", out_template,
         "-f", format_selector(spec),
         "--no-playlist",
+        "--max-downloads", "1",  # never more than one video, even if the link is a list
         "--newline",
         "--no-mtime",
         "--windows-filenames",
