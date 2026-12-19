@@ -11,7 +11,7 @@ def make_info(**kw):
     base = dict(
         id="abc", extractor="youtube", title="My Title", uploader="Chan",
         upload_date="20260102", duration=10.0, webpage_url="https://youtu.be/abc",
-        thumbnail=None, heights=[1080], has_video=True,
+        thumbnail=None, qualities=[1080], has_video=True,
     )
     base.update(kw)
     return VideoInfo(**base)

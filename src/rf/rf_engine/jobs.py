@@ -502,7 +502,7 @@ class JobRunner:
         duration = _section_length(spec) or info.duration
         if not duration:
             return
-        height = min(spec.quality, max(info.heights)) if info.heights else spec.quality
+        height = min(spec.quality, max(info.qualities)) if info.qualities else spec.quality
         required = estimate_for_quality(spec.best_codec, height, duration)
         if not has_free_space(self._download_dir, required):
             raise _JobError(ErrorKind.DISK_FULL, f"need about {required} bytes")

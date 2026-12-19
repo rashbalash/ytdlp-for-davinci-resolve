@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 STANDARD_RATES = (23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0)
 _CFR_TOLERANCE = 0.01
 _MAX_SANE_FPS = 240
+# Landscape widths of the standard levels, for sites that don't name their formats.
+_LEVEL_BY_WIDTH = {256: 144, 426: 240, 640: 360, 854: 480, 1280: 720, 1920: 1080,
+                   2560: 1440, 3840: 2160, 7680: 4320}
 _TIER_NOTE = re.compile(r"^(\d{3,4})p")  # YouTube's format_note: 1080p, 1080p60, 2160p HDR
 
 
@@ -29,11 +32,12 @@ class VideoInfo:
     duration: float | None
     webpage_url: str
     thumbnail: str | None
-    heights: list[int]
+    # Quality levels offered, best first, named like YouTube: 1080 is "1080p" whatever the
+    # shape, so a vertical 1080×1920 Short and a 2:1 1920×960 video are both 1080.
+    qualities: list[int]
     has_video: bool
-    # Per height: the widest frame offered, and the site's own name for it (YouTube: "1080p").
-    widths: dict[int, int] = field(default_factory=dict)
-    tiers: dict[int, int] = field(default_factory=dict)
+    # Per quality level: the frame a download at that level gets, as (width, height).
+    frames: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,31 @@ class MediaProbe:
     duration: float | None
 
 
+def _better_frame(new: tuple[int, int], old: tuple[int, int] | None, level: int) -> bool:
+    """Prefer the largest frame whose short side fits the level, as yt-dlp's res:<level>
+    sort picks it (YouTube calls 608×1080 "480p", but 480p downloads get 480×854)."""
+    if old is None:
+        return True
+
+    def rank(frame: tuple[int, int]) -> tuple[bool, int]:
+        return min(frame) <= level, frame[0] * frame[1]
+
+    return rank(new) > rank(old)
+
+
+def quality_level(width: int | None, height: int, note: object = None) -> int:
+    """The quality level of one format: the site's own name when it gives one ("1080p60"),
+    else the standard level its width matches, else its short side."""
+    named = _TIER_NOTE.match(str(note or ""))
+    if named:
+        return int(named.group(1))
+    if width is None:
+        return height
+    if width >= height and width in _LEVEL_BY_WIDTH:
+        return _LEVEL_BY_WIDTH[width]
+    return min(width, height)
+
+
 def parse_video_info(data: dict) -> VideoInfo:
     if data.get("_type") in ("playlist", "multi_video") or "entries" in data:
         raise PlaylistNotSupported(data.get("title") or data.get("webpage_url") or "playlist")
@@ -59,19 +88,17 @@ def parse_video_info(data: dict) -> VideoInfo:
     # Single-format extractors have no formats[]; treat the top-level data as one format.
     formats = data.get("formats") or [data]
     video_formats = [f for f in formats if f.get("vcodec") != "none"]
-    heights: set[int] = set()
-    widths: dict[int, int] = {}
-    tiers: dict[int, int] = {}
+    qualities: set[int] = set()
+    frames: dict[int, tuple[int, int]] = {}
     for f in video_formats:
         if not isinstance(f.get("height"), (int, float)):
             continue
         height = int(f["height"])
-        heights.add(height)
-        if isinstance(f.get("width"), (int, float)):
-            widths[height] = max(widths.get(height, 0), int(f["width"]))
-        note = _TIER_NOTE.match(str(f.get("format_note") or ""))
-        if note:
-            tiers.setdefault(height, int(note.group(1)))
+        width = int(f["width"]) if isinstance(f.get("width"), (int, float)) else None
+        level = quality_level(width, height, f.get("format_note"))
+        qualities.add(level)
+        if width and _better_frame((width, height), frames.get(level), level):
+            frames[level] = (width, height)
     duration = data.get("duration")
     return VideoInfo(
         id=str(data["id"]),
@@ -82,10 +109,9 @@ def parse_video_info(data: dict) -> VideoInfo:
         duration=float(duration) if duration is not None else None,
         webpage_url=data["webpage_url"],
         thumbnail=data.get("thumbnail"),
-        heights=sorted(heights, reverse=True),
+        qualities=sorted(qualities, reverse=True),
         has_video=bool(video_formats),
-        widths=widths,
-        tiers=tiers,
+        frames=frames,
     )
 
 

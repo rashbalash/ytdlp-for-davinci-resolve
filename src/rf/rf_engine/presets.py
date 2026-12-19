@@ -34,7 +34,7 @@ class JobSpec:
     best_codec: str
 
 
-VIDEO_MAX_HEIGHT = 1080  # no H.264 above this on YouTube
+VIDEO_MAX_HEIGHT = 1080  # quality level (short side): no H.264 above 1080p on YouTube
 
 
 def effective_preset(
@@ -59,15 +59,18 @@ def adjust_spec(spec: JobSpec, info: VideoInfo) -> tuple[JobSpec, list[str]]:
 
 
 def format_selector(spec: JobSpec) -> str:
-    h = spec.quality
+    """Which streams to fetch; the quality cap itself is format_sort's job."""
     if spec.preset is Preset.VIDEO:
-        return (
-            f"bv*[vcodec^=avc1][height<={h}]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<={h}]"
-            f"/bv*[height<={h}]+ba/b[height<={h}]/b"
-        )
+        return "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[vcodec^=avc1]/bv*+ba/b"
     if spec.preset is Preset.BEST:
-        return f"bv*[height<={h}][dynamic_range=SDR]+ba/bv*[height<={h}]+ba/b"
+        return "bv*[dynamic_range=SDR]+ba/bv*+ba/b"
     return "ba/b"
+
+
+def format_sort(spec: JobSpec) -> str | None:
+    """yt-dlp's res is a frame's short side, so this caps 1080p at 1920×1080 landscape and
+    1080×1920 vertical alike (a height filter would cut a 1080p Short to 608×1080)."""
+    return None if spec.preset is Preset.AUDIO else f"res:{spec.quality}"
 
 
 def _num(x: float) -> str:
@@ -92,6 +95,7 @@ def ytdlp_download_args(spec: JobSpec, out_template: str, tools: ToolPaths) -> l
         str(tools.ytdlp),
         "-o", out_template,
         "-f", format_selector(spec),
+        *(["-S", sort] if (sort := format_sort(spec)) else []),
         "--no-playlist",
         "--max-downloads", "1",  # never more than one video, even if the link is a list
         "--newline",

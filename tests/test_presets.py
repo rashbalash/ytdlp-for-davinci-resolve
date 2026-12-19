@@ -97,15 +97,21 @@ def test_audio_only_source_falls_back_to_audio(audio_info):
 
 def test_format_selector_video():
     assert format_selector(spec(Preset.VIDEO, 720)) == (
-        "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=720]"
-        "/bv*[height<=720]+ba/b[height<=720]/b"
+        "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[vcodec^=avc1]/bv*+ba/b"
     )
 
 
 def test_format_selector_best_prefers_sdr():
-    assert format_selector(spec(Preset.BEST, 2160)) == (
-        "bv*[height<=2160][dynamic_range=SDR]+ba/bv*[height<=2160]+ba/b"
-    )
+    assert format_selector(spec(Preset.BEST, 2160)) == "bv*[dynamic_range=SDR]+ba/bv*+ba/b"
+
+
+def test_quality_caps_the_short_side_so_vertical_video_keeps_full_size(tools):
+    # yt-dlp's res is the short side: 1080 allows 1920x1080 and a 1080x1920 Short alike.
+    for preset in (Preset.VIDEO, Preset.BEST):
+        a = ytdlp_download_args(spec(preset, 1080), "x", tools)
+        assert a[a.index("-S") + 1] == "res:1080"
+        assert "height<=" not in a[a.index("-f") + 1]
+    assert "-S" not in ytdlp_download_args(spec(Preset.AUDIO, 1080), "x", tools)
 
 
 def test_format_selector_audio():

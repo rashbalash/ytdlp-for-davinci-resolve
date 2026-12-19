@@ -48,43 +48,22 @@ def parse_urls(text: str) -> list[str]:
 
 
 def quality_options(infos: list[VideoInfo]) -> list[int]:
-    heights = {h for info in infos for h in info.heights}
-    return sorted(heights, reverse=True) if heights else list(DEFAULT_QUALITIES)
+    qualities = {h for info in infos for h in info.qualities}
+    return sorted(qualities, reverse=True) if qualities else list(DEFAULT_QUALITIES)
 
 
-# Landscape widths of the standard tiers, for sites that don't name their formats.
-_TIER_BY_WIDTH = {256: 144, 426: 240, 640: 360, 854: 480, 1280: 720, 1920: 1080,
-                  2560: 1440, 3840: 2160, 7680: 4320}
-_TIER_NAMES = {2160: "4K", 4320: "8K"}
+_LEVEL_NAMES = {2160: "4K", 4320: "8K"}
 
 
-def _width(height: int, infos: list[VideoInfo]) -> int | None:
-    return next((i.widths[height] for i in infos if height in i.widths), None)
+def level_name(quality: int) -> str:
+    return _LEVEL_NAMES.get(quality, f"{quality}p")
 
 
-def _tier(height: int, infos: list[VideoInfo]) -> int:
-    """The everyday name of a frame height: 960 on a 2:1 1920×960 video is "1080p"."""
-    named = next((i.tiers[height] for i in infos if height in i.tiers), None)
-    if named is not None:
-        return named
-    width = _width(height, infos)
-    if width is None:
-        return height
-    if width >= height and width in _TIER_BY_WIDTH:
-        return _TIER_BY_WIDTH[width]
-    return min(width, height)
-
-
-def tier_name(height: int, infos: list[VideoInfo]) -> str:
-    tier = _tier(height, infos)
-    return _TIER_NAMES.get(tier, f"{tier}p")
-
-
-def quality_label(height: int, infos: list[VideoInfo]) -> str:
+def quality_label(quality: int, infos: list[VideoInfo]) -> str:
     """Menu text for a quality: "4K · 3840×1920", or "720p" when the size is unknown."""
-    name = tier_name(height, infos)
-    width = _width(height, infos)
-    return f"{name} · {width}×{height}" if width else name
+    name = level_name(quality)
+    frame = next((i.frames[quality] for i in infos if quality in i.frames), None)
+    return f"{name} · {frame[0]}×{frame[1]}" if frame else name
 
 
 def quality_labels(options: list[int], infos: list[VideoInfo]) -> list[str]:
@@ -176,7 +155,7 @@ def size_hint(preset: Preset, codec: str, info: VideoInfo | None, quality: int) 
         return None
     if effective_preset(preset, quality, info.has_video)[0] is not Preset.BEST:
         return None
-    height = min(quality, max(info.heights)) if info.heights else quality
+    height = min(quality, max(info.qualities)) if info.qualities else quality
     size = estimate_for_quality(codec, height, info.duration)
     return f"About {size / 1e9:.1f} GB after conversion"
 
@@ -194,8 +173,8 @@ def info_line(info: VideoInfo) -> str:
         parts.append(info.uploader)
     if info.duration is not None:
         parts.append(_clock(info.duration))
-    if info.heights:
-        parts.append(f"up to {tier_name(max(info.heights), [info])}")
+    if info.qualities:
+        parts.append(f"up to {level_name(max(info.qualities))}")
     elif not info.has_video:
         parts.append("audio only")
     return " · ".join(parts)

@@ -36,10 +36,10 @@ URL2 = "https://www.youtube.com/watch?v=def"
 TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "deno")
 
 
-def vinfo(vid="abc", title="Clip", heights=(1080, 720), duration=120.0, has_video=True):
+def vinfo(vid="abc", title="Clip", qualities=(1080, 720), duration=120.0, has_video=True):
     return VideoInfo(vid, "youtube", title, "Chan", "20260101", duration,
                      f"https://www.youtube.com/watch?v={vid}", "https://i.ytimg.com/t.jpg",
-                     list(heights), has_video)
+                     list(qualities), has_video)
 
 
 class FakeView:
@@ -566,7 +566,7 @@ def test_fetch_single_link_fills_preview_qualities_thumbnail_and_range(env):
     c.fetch(URL)
     fetch = env.runners[0].fetches[0]
     assert env.view.status == "Fetching info…"
-    fetch.info, fetch.state = vinfo(heights=(2160, 1080, 720)), JobState.DONE
+    fetch.info, fetch.state = vinfo(qualities=(2160, 1080, 720)), JobState.DONE
     c.on_timer()
     assert env.view.thumbnail is None  # placeholder until the worker's result is drained
     c.on_timer()
@@ -593,11 +593,11 @@ def test_fetch_several_links_queues_rows_and_disables_time_range(env):
     assert env.view.time_range[:2] == (False, TIME_RANGE_DISABLED_TOOLTIP)
     first = env.runners[0].fetches[0]
     assert first.spec.url == URL and len(env.runners[0].fetches) == 1  # one at a time
-    first.info, first.state = vinfo(heights=(720,)), JobState.DONE
+    first.info, first.state = vinfo(qualities=(720,)), JobState.DONE
     c.on_timer()
     second = env.runners[0].fetches[1]
     assert second.spec.url == URL2
-    second.info, second.state = vinfo("def", "Other", heights=(1440,)), JobState.DONE
+    second.info, second.state = vinfo("def", "Other", qualities=(1440,)), JobState.DONE
     c.on_timer()
     assert env.view.queue == [("Clip", "Ready"), ("Other", "Ready")]
     assert env.view.qualities == ([1440, 720], 720)
@@ -618,7 +618,7 @@ def test_download_uses_settings_and_fetched_info(tmp_path):
     c = env.started()
     c.fetch(URL)
     fetch = env.runners[0].fetches[0]
-    fetch.info, fetch.state = vinfo(heights=(2160, 1440)), JobState.DONE
+    fetch.info, fetch.state = vinfo(qualities=(2160, 1440)), JobState.DONE
     c.on_timer()
     c.download(URL, True, "0:10", "1:00")
     job = env.runners[0].jobs[0]
@@ -918,10 +918,10 @@ def test_folder_change_between_link_fetches_continues_on_new_runner(env, tmp_pat
 # --- Video above 1080p ------------------------------------------------------------------
 
 
-def fetched(c, env, heights=(2160, 1440, 1080, 720)):
+def fetched(c, env, qualities=(2160, 1440, 1080, 720)):
     c.fetch(URL)
     fetch = env.runners[0].fetches[-1]
-    fetch.info, fetch.state = vinfo(heights=heights, duration=600.0), JobState.DONE
+    fetch.info, fetch.state = vinfo(qualities=qualities, duration=600.0), JobState.DONE
     c.on_timer()
     return fetch
 

@@ -17,7 +17,7 @@ def info():
         duration=200.0,
         webpage_url="https://example.com/v",
         thumbnail=None,
-        heights=[1080],
+        qualities=[1080],
         has_video=True,
     )
 

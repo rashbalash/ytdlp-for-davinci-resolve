@@ -12,6 +12,7 @@ from rf_engine.media import (
     nearest_standard_rate,
     parse_ffprobe,
     parse_video_info,
+    quality_level,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -25,14 +26,14 @@ def load(name: str) -> dict:
 def test_parse_youtube_info():
     i = parse_video_info(load("ytdlp_youtube.json"))
     assert i.extractor == "youtube" and i.has_video
-    assert i.heights == sorted(set(i.heights), reverse=True)
-    assert i.heights == [1080, 720, 480, 360, 144]
+    assert i.qualities == sorted(set(i.qualities), reverse=True)
+    assert i.qualities == [1080, 720, 480, 360, 144]
     assert i.id == "dQw4w9WgXcQ" and i.duration == 212.0
 
 
 def test_audio_only_source_has_no_video():
     i = parse_video_info(load("ytdlp_audio_only.json"))
-    assert i.has_video is False and i.heights == [] and i.thumbnail is None
+    assert i.has_video is False and i.qualities == [] and i.thumbnail is None
 
 
 def test_live_and_upcoming_rejected():
@@ -51,20 +52,20 @@ def test_live_fixture_and_is_live_flag_rejected():
 def test_optional_fields_default_to_none():
     i = parse_video_info(BASE)
     assert (i.uploader, i.upload_date, i.duration, i.thumbnail) == (None, None, None, None)
-    assert i.heights == []
+    assert i.qualities == []
 
 
 def test_format_without_height_or_vcodec_still_counts_as_video():
     i = parse_video_info({**BASE, "formats": [{"format_id": "a", "vcodec": "avc1"}]})
-    assert i.has_video is True and i.heights == []
+    assert i.has_video is True and i.qualities == []
     i = parse_video_info({**BASE, "formats": [{"format_id": "b", "height": 720}]})
-    assert i.has_video is True and i.heights == [720]
+    assert i.has_video is True and i.qualities == [720]
 
 
 def test_empty_formats_fall_back_to_top_level():
     assert parse_video_info({**BASE, "vcodec": "none"}).has_video is False
     i = parse_video_info({**BASE, "vcodec": "h264", "height": 480})
-    assert i.has_video is True and i.heights == [480]
+    assert i.has_video is True and i.qualities == [480]
 
 
 @pytest.mark.parametrize("missing", ["id", "title", "webpage_url"])
@@ -145,7 +146,7 @@ def test_plain_video_type_accepted():
     assert parse_video_info({**BASE, "_type": "video"}).id == "x1"
 
 
-def test_widths_and_site_tier_names_recorded_per_height():
+def test_qualities_are_levels_named_by_the_short_side():
     data = {"id": "x", "title": "Wide", "webpage_url": "https://x", "formats": [
         {"vcodec": "avc1", "width": 3840, "height": 1920, "format_note": "2160p"},
         {"vcodec": "vp9", "width": 1920, "height": 960, "format_note": "1080p60 HDR"},
@@ -154,6 +155,30 @@ def test_widths_and_site_tier_names_recorded_per_height():
         {"vcodec": "none", "acodec": "mp4a", "format_note": "medium"},
     ]}
     info = parse_video_info(data)
-    assert info.heights == [1920, 960, 320]
-    assert info.widths == {1920: 3840, 960: 1920, 320: 640}
-    assert info.tiers == {1920: 2160, 960: 1080}
+    assert info.qualities == [2160, 1080, 360]
+    assert info.frames == {2160: (3840, 1920), 1080: (1920, 960), 360: (640, 320)}
+
+
+def test_vertical_short_levels_follow_the_short_side():
+    data = {"id": "s", "title": "Short", "webpage_url": "https://x", "formats": [
+        {"vcodec": "avc1", "width": 1080, "height": 1920, "format_note": "1080p"},
+        {"vcodec": "avc1", "width": 720, "height": 1280},
+        {"vcodec": "vp9", "width": 608, "height": 1080, "format_note": "480p"},
+        {"vcodec": "avc1", "width": 480, "height": 854, "format_note": "480p"},
+    ]}
+    info = parse_video_info(data)
+    assert info.qualities == [1080, 720, 480]
+    # 480p downloads get 480x854 (short side 480), not the larger 608x1080 YouTube also names 480p
+    assert info.frames == {1080: (1080, 1920), 720: (720, 1280), 480: (480, 854)}
+
+
+@pytest.mark.parametrize(("width", "height", "note", "level"), [
+    (1920, 1080, None, 1080),
+    (1920, 960, None, 1080),     # 2:1, named by its width
+    (1080, 1920, None, 1080),    # vertical: the short side
+    (1000, 700, None, 700),      # odd size: the short side
+    (None, 480, None, 480),      # no width: the height
+    (3840, 1600, "2160p60", 2160),  # the site's own name wins
+])
+def test_quality_level(width, height, note, level):
+    assert quality_level(width, height, note) == level

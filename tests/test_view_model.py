@@ -20,9 +20,9 @@ from rf_ui.view_model import (
 S = JobState
 
 
-def info(uploader=None, duration=None, heights=(), has_video=True, widths=None, tiers=None):
+def info(uploader=None, duration=None, qualities=(), has_video=True, frames=None):
     return VideoInfo("id", "youtube", "T", uploader, None, duration, "https://x", None,
-                     list(heights), has_video, widths or {}, tiers or {})
+                     list(qualities), has_video, frames or {})
 
 
 def job(state=S.QUEUED, fraction=0.0, message=""):
@@ -39,13 +39,13 @@ def test_parse_urls_http_and_case():
 
 
 def test_quality_union():
-    infos = [info(heights=[1080, 720]), info(heights=[2160, 720])]
+    infos = [info(qualities=[1080, 720]), info(qualities=[2160, 720])]
     assert quality_options(infos) == [2160, 1080, 720]
 
 
 def test_quality_empty_fallback():
     assert quality_options([]) == [1080, 720, 480, 360]
-    assert quality_options([info(heights=[])]) == [1080, 720, 480, 360]
+    assert quality_options([info(qualities=[])]) == [1080, 720, 480, 360]
 
 
 def test_default_quality():
@@ -94,9 +94,9 @@ def test_size_hint_best_only():
 
 
 def test_size_hint_video_above_1080_is_estimated_as_best():
-    best = size_hint(Preset.BEST, "prores", info(duration=600, heights=(2160,)), 2160)
+    best = size_hint(Preset.BEST, "prores", info(duration=600, qualities=(2160,)), 2160)
     assert best is not None
-    assert size_hint(Preset.VIDEO, "prores", info(duration=600, heights=(2160,)), 2160) == best
+    assert size_hint(Preset.VIDEO, "prores", info(duration=600, qualities=(2160,)), 2160) == best
 
 
 def test_size_hint_none_for_audio_only_source():
@@ -109,12 +109,12 @@ def test_size_hint_needs_info_and_duration():
 
 
 def test_info_line():
-    line = info_line(info(uploader="Chan", duration=754, heights=[2160]))
+    line = info_line(info(uploader="Chan", duration=754, qualities=[2160]))
     assert line == "Chan · 12:34 · up to 4K"
 
 
 def test_info_line_hours_and_omissions():
-    assert info_line(info(duration=3661, heights=[720])) == "1:01:01 · up to 720p"
+    assert info_line(info(duration=3661, qualities=[720])) == "1:01:01 · up to 720p"
     assert info_line(info(uploader="A", has_video=False)) == "A · audio only"
     assert info_line(info()) == ""
 
@@ -219,29 +219,19 @@ def test_validate_pattern():
         assert validate_pattern(bad) == PATTERN_ERROR, bad
 
 
-def test_quality_labels_use_the_sites_name_and_the_real_frame_size():
-    wide = info(heights=[1920, 960, 214],
-                widths={1920: 3840, 960: 1920, 214: 426},
-                tiers={1920: 2160, 960: 1080, 214: 240})
-    assert quality_labels([1920, 960, 214], [wide]) == [
+def test_quality_labels_show_the_level_and_the_real_frame_size():
+    wide = info(qualities=[2160, 1080, 240],
+                frames={2160: (3840, 1920), 1080: (1920, 960), 240: (426, 214)})
+    assert quality_labels([2160, 1080, 240], [wide]) == [
         "4K · 3840×1920", "1080p · 1920×960", "240p · 426×214"]
-
-
-def test_quality_label_without_site_names_infers_the_tier():
-    landscape = info(heights=[1080, 960], widths={1080: 1920, 960: 1920})
-    assert quality_label(1080, [landscape]) == "1080p · 1920×1080"
-    assert quality_label(960, [landscape]) == "1080p · 1920×960"  # 2:1, named by width
-    vertical = info(heights=[1920], widths={1920: 1080})
-    assert quality_label(1920, [vertical]) == "1080p · 1080×1920"  # named by the short side
-    odd = info(heights=[700], widths={700: 1000})
-    assert quality_label(700, [odd]) == "700p · 1000×700"
+    short = info(qualities=[1080], frames={1080: (1080, 1920)})
+    assert quality_label(1080, [short]) == "1080p · 1080×1920"
 
 
 def test_quality_label_before_any_fetch_is_plain():
     assert quality_labels([1080, 720], []) == ["1080p", "720p"]
-    assert quality_label(4320, [info(heights=[4320], tiers={4320: 4320})]) == "8K"
+    assert quality_label(4320, []) == "8K"
 
 
-def test_info_line_names_wide_videos_by_tier():
-    wide = info(heights=[1920], widths={1920: 3840}, tiers={1920: 2160})
-    assert info_line(wide) == "up to 4K"
+def test_info_line_names_the_top_level():
+    assert info_line(info(qualities=[2160], frames={2160: (3840, 1920)})) == "up to 4K"

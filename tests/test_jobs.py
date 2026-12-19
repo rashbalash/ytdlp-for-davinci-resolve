@@ -516,7 +516,7 @@ def test_disk_check_uses_the_highest_height_the_video_offers(tmp_path, monkeypat
     monkeypatch.setattr(jobs, "has_free_space", lambda d, n: calls.append(n) or True)
     r = runner(tmp_path)
     info = info_for()  # offers up to 1080p
-    assert max(info.heights) == 1080
+    assert max(info.qualities) == 1080
     r.add(replace(best_spec, quality=2160), info)
     run_until_settled(r)
     assert calls == [estimate_for_quality("dnxhr", 1080, info.duration)]
